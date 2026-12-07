@@ -1,0 +1,2008 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PitchQuant — 1H + FT Poisson &amp; Corners Predictor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            pitch: {
+              950: '#040c08',
+              900: '#07150e',
+              850: '#0b1f15',
+              800: '#102b1e',
+              700: '#193f2d',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #040c08;
+      color: #ecfdf5;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+    .zone-70-90 {
+      box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.55), 0 0 18px rgba(250, 204, 21, 0.14);
+      background: linear-gradient(145deg, rgba(250, 204, 21, 0.12), rgba(16, 43, 30, 0.85));
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-pitch-950 text-emerald-50 antialiased">
+  <!-- Top Navigation Header -->
+  <header class="border-b border-pitch-800 bg-pitch-900/90 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-300 font-extrabold text-sm">
+          PQ
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-base sm:text-lg tracking-tight text-white">PitchQuant</span>
+            <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              1H + FT Poisson &amp; Corners
+            </span>
+          </div>
+          <p id="hkClockSubtext" class="text-xs text-emerald-200/70">
+            Live Match Clock &amp; Corners Sync • Premier League, Serie A, Bundesliga &amp; LaLiga
+          </p>
+        </div>
+      </div>
+
+      <!-- League Selector & Alert Toggle -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" data-league="EPL" class="league-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer">
+          🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League
+        </button>
+        <button type="button" data-league="SA" class="league-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer">
+          🇮🇹 Serie A
+        </button>
+        <button type="button" data-league="BL1" class="league-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer">
+          🇩🇪 Bundesliga
+        </button>
+        <button type="button" data-league="LL" class="league-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer">
+          🇪🇸 LaLiga
+        </button>
+        <button id="alertToggleBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 transition cursor-pointer">
+          🔔 70–90% Alert: OFF
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Top Summary Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="rounded-2xl bg-pitch-900 border border-pitch-800 p-4">
+        <p class="text-xs font-medium text-emerald-200/65">Active League</p>
+        <p id="kpiLeagueName" class="mt-1 text-xl font-bold text-white">LaLiga</p>
+        <p id="kpiGamesCount" class="mt-1 text-xs font-medium text-emerald-300">0 Historical Games Loaded</p>
+      </div>
+
+      <div class="rounded-2xl bg-pitch-900 border border-pitch-800 p-4">
+        <p class="text-xs font-medium text-emerald-200/65">League Avg Goals / Match</p>
+        <p id="kpiAvgGoals" class="mt-1 text-xl font-bold text-white">0.00</p>
+        <p class="mt-1 text-xs text-emerald-200/60">Full-time historical baseline</p>
+      </div>
+
+      <div class="rounded-2xl bg-pitch-900 border border-pitch-800 p-4">
+        <p class="text-xs font-medium text-emerald-200/65">League Avg Corners / Match</p>
+        <p id="kpiAvgCorners" class="mt-1 text-xl font-bold text-amber-300">0.00</p>
+        <p class="mt-1 text-xs text-emerald-200/60">Home + Away historical corners</p>
+      </div>
+
+      <div class="rounded-2xl bg-pitch-900 border border-pitch-800 p-4">
+        <p class="text-xs font-medium text-emerald-200/65">70–90% Probability Alert</p>
+        <p id="kpiAlertStatus" class="mt-1 text-xl font-bold text-amber-300">Standby</p>
+        <p id="kpiAlertCount" class="mt-1 text-xs text-emerald-200/60">0 market probabilities in 70–90% range</p>
+      </div>
+    </section>
+
+    <!-- Daily, Live & Upcoming Games Panel (Sync Only, No Manual Game Editor) -->
+    <section class="rounded-2xl bg-pitch-900 border border-pitch-800 p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-white">
+            Daily, Live &amp; Upcoming Games (HKT Kickoff / Start Times)
+          </h2>
+          <p class="text-xs text-emerald-200/70">
+            Every fixture shows its HKT game start time. Click any match to load into the Matchup Lab or sync live scores across leagues.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" data-status-filter="ALL" class="status-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer">
+            All Games
+          </button>
+          <button type="button" data-status-filter="LIVE" class="status-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer">
+            🔴 Live Now
+          </button>
+          <button type="button" data-status-filter="UPCOMING" class="status-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer">
+            Upcoming
+          </button>
+          <button type="button" data-status-filter="FINISHED" class="status-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer">
+            Finished
+          </button>
+          <button id="syncLiveFeedBtn" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500 text-pitch-950 hover:bg-emerald-400 transition cursor-pointer shadow-sm">
+            🌐 Sync Live Feed (All Leagues)
+          </button>
+        </div>
+      </div>
+
+      <div id="syncLiveStatus" class="hidden rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-200"></div>
+
+      <div class="rounded-xl bg-pitch-950/70 border border-pitch-800/80 px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-[11px] text-emerald-200/75">
+        <div>
+          <strong class="text-emerald-300">Live Scoreboard Sync:</strong>
+          <span>Pulls live scores &amp; match statuses automatically from live football APIs (no manual JSON file needed).</span>
+          <span id="cloudSyncBadge" class="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-pitch-900 text-emerald-300 border border-emerald-700/60">
+            ☁️ Cloud: Connecting...
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <select id="feedProviderSelect" class="rounded-lg bg-pitch-900 border border-pitch-700 px-2 py-1 text-[11px] text-white focus:outline-none focus:border-emerald-400">
+            <option value="AUTO">livescoreFootball API + TheSportsDB + Search</option>
+            <option value="SCOREBOARD_API">worldcup26.ir / livescoreFootball API</option>
+            <option value="THESPORTSDB">TheSportsDB Live Endpoint</option>
+          </select>
+          <button id="autoPollToggleBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-emerald-500/30 bg-pitch-900 text-emerald-200 hover:bg-pitch-800 transition cursor-pointer">
+            ⚡ Auto: OFF
+          </button>
+        </div>
+      </div>
+
+      <div id="dailyFixturesGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
+    </section>
+
+    <!-- Matchup Lab & Projection Output -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Left: Matchup Controls & H2H -->
+      <div class="lg:col-span-5 rounded-2xl bg-pitch-900 border border-pitch-800 p-4 sm:p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-bold text-white">Fixture Matchup Lab</h3>
+            <p class="text-xs text-emerald-200/65">Select two clubs from historical data to compute odds, goals &amp; corners</p>
+          </div>
+          <button id="swapTeamsBtn" type="button" title="Swap Home & Away" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-pitch-850 hover:bg-pitch-800 border border-pitch-700 text-emerald-200 transition cursor-pointer">
+            ⇄ Swap
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="homeSelect" class="block text-[11px] font-semibold uppercase tracking-wider text-emerald-200/70 mb-1">
+              Home Team
+            </label>
+            <select id="homeSelect" class="w-full rounded-xl bg-pitch-950 border border-pitch-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-400"></select>
+          </div>
+          <div>
+            <label for="awaySelect" class="block text-[11px] font-semibold uppercase tracking-wider text-emerald-200/70 mb-1">
+              Away Team
+            </label>
+            <select id="awaySelect" class="w-full rounded-xl bg-pitch-950 border border-pitch-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-400"></select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-emerald-200/75">Recent Form Weight</span>
+              <span id="formWeightVal" class="font-semibold text-emerald-300">50%</span>
+            </div>
+            <input id="formWeightSlider" type="range" min="0" max="100" step="5" value="50" class="w-full accent-emerald-400 cursor-pointer" />
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-emerald-200/75">Bookmaker Margin</span>
+              <span id="marginSliderVal" class="font-semibold text-amber-300">5.0%</span>
+            </div>
+            <input id="marginSlider" type="range" min="0" max="12" step="0.5" value="5" class="w-full accent-amber-400 cursor-pointer" />
+          </div>
+        </div>
+
+        <div>
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-200/70 mb-2">
+            Quick Featured Matchups
+          </p>
+          <div id="featuredFixtures" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <div class="pt-2 border-t border-pitch-800 space-y-2">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-200/80">Head-to-Head History</h4>
+            <span id="h2hCount" class="text-xs text-emerald-300">0 games</span>
+          </div>
+          <div id="h2hList" class="space-y-1.5 text-xs text-emerald-100/85"></div>
+        </div>
+      </div>
+
+      <!-- Right: Predictions, 1H & FT Goals, Corners & 2-Team Splits -->
+      <div id="predictionCard" class="lg:col-span-7 rounded-2xl bg-pitch-900 border border-pitch-800 p-4 sm:p-5 space-y-5"></div>
+    </section>
+
+    <!-- Historical Match Log & Add Match -->
+    <section class="rounded-2xl bg-pitch-900 border border-pitch-800 p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h3 class="text-base font-bold text-white">Historical Match Dataset</h3>
+          <p class="text-xs text-emerald-200/65">Powers xG attack/defense ratings, 1H/FT Poisson goals, and corner projections</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="historySearch" type="text" placeholder="Filter by team or date..." class="rounded-xl bg-pitch-950 border border-pitch-700 px-3 py-1.5 text-xs text-white placeholder-emerald-200/40 focus:outline-none focus:border-emerald-400" />
+          <button id="toggleAddMatchBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 transition cursor-pointer">
+            + Add Historical Match
+          </button>
+        </div>
+      </div>
+
+      <form id="addMatchForm" class="hidden grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 p-4 rounded-xl bg-pitch-950 border border-pitch-800">
+        <div>
+          <label for="newHome" class="block text-[11px] text-emerald-200/70 mb-1">Home</label>
+          <select id="newHome" class="w-full rounded-lg bg-pitch-900 border border-pitch-700 px-2.5 py-1.5 text-xs text-white"></select>
+        </div>
+        <div>
+          <label for="newAway" class="block text-[11px] text-emerald-200/70 mb-1">Away</label>
+          <select id="newAway" class="w-full rounded-lg bg-pitch-900 border border-pitch-700 px-2.5 py-1.5 text-xs text-white"></select>
+        </div>
+        <div>
+          <label for="newHg" class="block text-[11px] text-emerald-200/70 mb-1">Home Goals</label>
+          <input id="newHg" type="number" min="0" max="15" value="1" class="w-full rounded-lg bg-pitch-900 border border-pitch-700 px-2.5 py-1.5 text-xs text-white" />
+        </div>
+        <div>
+          <label for="newAg" class="block text-[11px] text-emerald-200/70 mb-1">Away Goals</label>
+          <input id="newAg" type="number" min="0" max="15" value="1" class="w-full rounded-lg bg-pitch-900 border border-pitch-700 px-2.5 py-1.5 text-xs text-white" />
+        </div>
+        <div>
+          <label for="newHc" class="block text-[11px] text-emerald-200/70 mb-1">Home Corners</label>
+          <input id="newHc" type="number" min="0" max="30" placeholder="Optional" class="w-full rounded-lg bg-pitch-900 border border-pitch-700 px-2.5 py-1.5 text-xs text-white" />
+        </div>
+        <div>
+          <label for="newAc" class="block text-[11px] text-emerald-200/70 mb-1">Away Corners</label>
+          <input id="newAc" type="number" min="0" max="30" placeholder="Optional" class="w-full rounded-lg bg-pitch-900 border border-pitch-700 px-2.5 py-1.5 text-xs text-white" />
+        </div>
+        <div class="sm:col-span-2 lg:col-span-6 flex items-center justify-between gap-2 pt-1">
+          <span id="formFeedback" class="text-xs text-amber-300"></span>
+          <div class="flex items-center gap-2">
+            <button id="cancelMatchBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-pitch-800 text-emerald-200 hover:bg-pitch-700 cursor-pointer">
+              Cancel
+            </button>
+            <button type="submit" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-pitch-950 hover:bg-emerald-400 cursor-pointer">
+              Save Historical Game
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+          <thead>
+            <tr class="border-b border-pitch-800 text-emerald-200/70 text-xs">
+              <th class="py-2.5 px-3">Date</th>
+              <th class="py-2.5 px-3">Home Team</th>
+              <th class="py-2.5 px-3">FT Score</th>
+              <th class="py-2.5 px-3">Away Team</th>
+              <th class="py-2.5 px-3">Corners (H-A)</th>
+            </tr>
+          </thead>
+          <tbody id="historyTableBody" class="divide-y divide-pitch-800/60"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // Application State & Multi-League Datasets (Dec 6–7, 2026 HKT)
+    const state = {
+      leagueKey: "LL",
+      statusFilter: "ALL",
+      homeTeam: "Athletic Club",
+      awayTeam: "Real Madrid",
+      highlight70to90: false,
+      formWeight: 0.5,
+      marginPct: 5.0,
+      searchQuery: "",
+      datasets: {
+        EPL: {
+          name: "Premier League",
+          teams: ["Tottenham", "Arsenal"],
+          featured: [
+            ["Tottenham", "Arsenal"],
+            ["Arsenal", "Tottenham"],
+          ],
+          upcoming: [
+            { date: "Dec 07 • 00:30 HKT", home: "Tottenham", away: "Arsenal", status: "UPCOMING", minute: "", score: null, corners: null },
+          ],
+          matches: [
+            { date: "2026-11-22", home: "Arsenal", away: "Tottenham", hg: 2, ag: 1, hc: 7, ac: 4 },
+            { date: "2026-12-06", home: "Tottenham", away: "Arsenal", hg: 1, ag: 1, hc: 6, ac: 5 },
+          ],
+        },
+        SA: {
+          name: "Serie A",
+          teams: ["Inter", "AC Milan", "Napoli", "Juventus", "Atalanta", "Lazio", "Roma", "Fiorentina"],
+          featured: [
+            ["Inter", "AC Milan"],
+            ["Napoli", "Juventus"],
+            ["Lazio", "Atalanta"],
+          ],
+          upcoming: [
+            { date: "Dec 07 • 03:45 HKT", home: "Napoli", away: "Juventus", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 06 • 22:00 HKT", home: "Lazio", away: "Atalanta", status: "LIVE", minute: "66'", score: "2 - 2", corners: "4 - 4" },
+            { date: "Dec 06 • 19:30 HKT", home: "Inter", away: "Fiorentina", status: "FINISHED", minute: "FT", score: "3 - 1", corners: "8 - 3" },
+          ],
+          matches: [
+            { date: "2026-11-15", home: "Inter", away: "AC Milan", hg: 2, ag: 1, hc: 6, ac: 5 },
+            { date: "2026-11-22", home: "Napoli", away: "Juventus", hg: 1, ag: 1, hc: 5, ac: 4 },
+            { date: "2026-11-29", home: "Lazio", away: "Atalanta", hg: 2, ag: 2, hc: 5, ac: 6 },
+            { date: "2026-12-06", home: "Inter", away: "Fiorentina", hg: 3, ag: 1, hc: 8, ac: 3 },
+            { date: "2026-12-06", home: "Roma", away: "AC Milan", hg: 1, ag: 2, hc: 5, ac: 6 },
+          ],
+        },
+        BL1: {
+          name: "Bundesliga",
+          teams: ["Bayern Munich", "Bayer Leverkusen", "Borussia Dortmund", "RB Leipzig", "VfB Stuttgart", "Eintracht Frankfurt"],
+          featured: [
+            ["Bayern Munich", "Borussia Dortmund"],
+            ["Bayer Leverkusen", "RB Leipzig"],
+            ["VfB Stuttgart", "Eintracht Frankfurt"],
+          ],
+          upcoming: [
+            { date: "Dec 07 • 00:30 HKT", home: "Bayer Leverkusen", away: "RB Leipzig", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 06 • 22:30 HKT", home: "Bayern Munich", away: "Borussia Dortmund", status: "LIVE", minute: "58'", score: "2 - 1", corners: "4 - 3" },
+            { date: "Dec 06 • 03:30 HKT", home: "VfB Stuttgart", away: "Eintracht Frankfurt", status: "FINISHED", minute: "FT", score: "2 - 0", corners: "7 - 3" },
+          ],
+          matches: [
+            { date: "2026-11-14", home: "Bayern Munich", away: "Bayer Leverkusen", hg: 3, ag: 1, hc: 7, ac: 4 },
+            { date: "2026-11-21", home: "Borussia Dortmund", away: "RB Leipzig", hg: 2, ag: 1, hc: 6, ac: 5 },
+            { date: "2026-12-06", home: "VfB Stuttgart", away: "Eintracht Frankfurt", hg: 2, ag: 0, hc: 7, ac: 3 },
+            { date: "2026-12-06", home: "Bayern Munich", away: "RB Leipzig", hg: 3, ag: 2, hc: 8, ac: 4 },
+          ],
+        },
+        LL: {
+          name: "LaLiga",
+          teams: ["Real Madrid", "Barcelona", "Atletico Madrid", "Athletic Club", "Real Sociedad", "Villarreal", "Real Betis", "Sevilla"],
+          featured: [
+            ["Athletic Club", "Real Madrid"],
+            ["Real Madrid", "Barcelona"],
+            ["Atletico Madrid", "Real Sociedad"],
+          ],
+          upcoming: [
+            { date: "Dec 07 • 04:00 HKT", home: "Atletico Madrid", away: "Real Betis", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 06 • 23:15 HKT", home: "Athletic Club", away: "Real Madrid", status: "LIVE", minute: "90'", score: "1 - 1", corners: "3 - 4" },
+            { date: "Dec 06 • 04:00 HKT", home: "Barcelona", away: "Celta Vigo", status: "FINISHED", minute: "FT", score: "4 - 1", corners: "9 - 3" },
+            { date: "Dec 06 • 01:30 HKT", home: "Villarreal", away: "Real Sociedad", hg: 3, ag: 1, score: "3 - 1", status: "FINISHED", minute: "FT", corners: "6 - 5" },
+          ],
+          matches: [
+            { date: "2026-11-15", home: "Real Madrid", away: "Barcelona", hg: 2, ag: 1, hc: 6, ac: 5 },
+            { date: "2026-11-22", home: "Athletic Club", away: "Atletico Madrid", hg: 1, ag: 1, hc: 6, ac: 4 },
+            { date: "2026-12-06", home: "Barcelona", away: "Celta Vigo", hg: 4, ag: 1, hc: 9, ac: 3 },
+            { date: "2026-12-06", home: "Villarreal", away: "Real Sociedad", hg: 3, ag: 1, hc: 6, ac: 5 },
+            { date: "2026-12-06", home: "Real Madrid", away: "Getafe", hg: 2, ag: 0, hc: 7, ac: 2 },
+            { date: "2026-12-06", home: "Athletic Club", away: "Sevilla", hg: 2, ag: 1, hc: 6, ac: 4 },
+          ],
+        },
+      },
+    };
+
+    const els = {
+      leagueTabs: document.querySelectorAll(".league-tab"),
+      statusFilterBtns: document.querySelectorAll(".status-filter-btn"),
+      alertToggleBtn: document.getElementById("alertToggleBtn"),
+      kpiLeagueName: document.getElementById("kpiLeagueName"),
+      kpiGamesCount: document.getElementById("kpiGamesCount"),
+      kpiAvgGoals: document.getElementById("kpiAvgGoals"),
+      kpiAvgCorners: document.getElementById("kpiAvgCorners"),
+      kpiAlertStatus: document.getElementById("kpiAlertStatus"),
+      kpiAlertCount: document.getElementById("kpiAlertCount"),
+      dailyFixturesGrid: document.getElementById("dailyFixturesGrid"),
+      syncLiveFeedBtn: document.getElementById("syncLiveFeedBtn"),
+      syncLiveStatus: document.getElementById("syncLiveStatus"),
+      homeSelect: document.getElementById("homeSelect"),
+      awaySelect: document.getElementById("awaySelect"),
+      feedProviderSelect: document.getElementById("feedProviderSelect"),
+      autoPollToggleBtn: document.getElementById("autoPollToggleBtn"),
+      swapTeamsBtn: document.getElementById("swapTeamsBtn"),
+      formWeightSlider: document.getElementById("formWeightSlider"),
+      formWeightVal: document.getElementById("formWeightVal"),
+      marginSlider: document.getElementById("marginSlider"),
+      marginSliderVal: document.getElementById("marginSliderVal"),
+      featuredFixtures: document.getElementById("featuredFixtures"),
+      h2hCount: document.getElementById("h2hCount"),
+      h2hList: document.getElementById("h2hList"),
+      predictionCard: document.getElementById("predictionCard"),
+      historyTableBody: document.getElementById("historyTableBody"),
+      historySearch: document.getElementById("historySearch"),
+      toggleAddMatchBtn: document.getElementById("toggleAddMatchBtn"),
+      addMatchForm: document.getElementById("addMatchForm"),
+      cancelMatchBtn: document.getElementById("cancelMatchBtn"),
+      newHome: document.getElementById("newHome"),
+      newAway: document.getElementById("newAway"),
+      newHg: document.getElementById("newHg"),
+      newAg: document.getElementById("newAg"),
+      newHc: document.getElementById("newHc"),
+      newAc: document.getElementById("newAc"),
+      formFeedback: document.getElementById("formFeedback"),
+      cloudSyncBadge: document.getElementById("cloudSyncBadge"),
+    };
+
+    function getActiveLeague() {
+      return state.datasets[state.leagueKey] || state.datasets.LL;
+    }
+
+    // Poisson math helpers
+    function factorial(n) {
+      if (n <= 1) return 1;
+      let res = 1;
+      for (let i = 2; i <= n; i++) res *= i;
+      return res;
+    }
+
+    function poissonPmf(k, lambda) {
+      if (lambda <= 0) return k === 0 ? 1 : 0;
+      return (Math.pow(lambda, k) * Math.exp(-lambda)) / factorial(k);
+    }
+
+    function probOver(line, lambda) {
+      const threshold = Math.floor(line);
+      let underOrEqual = 0;
+      for (let k = 0; k <= threshold; k++) {
+        underOrEqual += poissonPmf(k, lambda);
+      }
+      return Math.max(0.01, Math.min(0.99, 1 - underOrEqual));
+    }
+
+    function probToOdds(prob, marginPct) {
+      const safeP = Math.max(0.02, Math.min(0.98, prob));
+      const overround = 1 + (marginPct || 0) / 100;
+      return (1 / (safeP * overround)).toFixed(2);
+    }
+
+    function computeLeagueBaselines(league) {
+      const matches = league.matches || [];
+      if (!matches.length) {
+        return { avgGoals: 2.75, avgCorners: 10.2, teamStats: {} };
+      }
+      let totalGoals = 0;
+      let totalCorners = 0;
+      let cornerGames = 0;
+      const teamStats = {};
+
+      league.teams.forEach((t) => {
+        teamStats[t] = { gf: 0, ga: 0, gp: 0, cf: 0, ca: 0, cp: 0 };
+      });
+
+      matches.forEach((m) => {
+        totalGoals += m.hg + m.ag;
+        if (teamStats[m.home]) {
+          teamStats[m.home].gf += m.hg;
+          teamStats[m.home].ga += m.ag;
+          teamStats[m.home].gp += 1;
+        }
+        if (teamStats[m.away]) {
+          teamStats[m.away].gf += m.ag;
+          teamStats[m.away].ga += m.hg;
+          teamStats[m.away].gp += 1;
+        }
+        if (typeof m.hc === "number" && typeof m.ac === "number") {
+          totalCorners += m.hc + m.ac;
+          cornerGames += 1;
+          if (teamStats[m.home]) {
+            teamStats[m.home].cf += m.hc;
+            teamStats[m.home].ca += m.ac;
+            teamStats[m.home].cp += 1;
+          }
+          if (teamStats[m.away]) {
+            teamStats[m.away].cf += m.ac;
+            teamStats[m.away].ca += m.hc;
+            teamStats[m.away].cp += 1;
+          }
+        }
+      });
+
+      const avgGoals = totalGoals / matches.length;
+      const avgCorners = cornerGames > 0 ? totalCorners / cornerGames : 10.2;
+      return { avgGoals, avgCorners, teamStats };
+    }
+
+    function projectMatchup(league, homeTeam, awayTeam) {
+      const { avgGoals, avgCorners, teamStats } = computeLeagueBaselines(league);
+      const hStat = teamStats[homeTeam] || { gf: avgGoals / 2, ga: avgGoals / 2, gp: 1, cf: avgCorners / 2, ca: avgCorners / 2, cp: 1 };
+      const aStat = teamStats[awayTeam] || { gf: avgGoals / 2, ga: avgGoals / 2, gp: 1, cf: avgCorners / 2, ca: avgCorners / 2, cp: 1 };
+
+      const hAtt = hStat.gp > 0 ? Math.max(0.55, (hStat.gf / hStat.gp) / (avgGoals / 2)) : 1.0;
+      const hDef = hStat.gp > 0 ? Math.max(0.55, (hStat.ga / hStat.gp) / (avgGoals / 2)) : 1.0;
+      const aAtt = aStat.gp > 0 ? Math.max(0.55, (aStat.gf / aStat.gp) / (avgGoals / 2)) : 1.0;
+      const aDef = aStat.gp > 0 ? Math.max(0.55, (aStat.ga / aStat.gp) / (avgGoals / 2)) : 1.0;
+
+      const formBoost = 1 + (state.formWeight - 0.5) * 0.14;
+      const homeLambda = Math.max(0.35, hAtt * aDef * (avgGoals * 0.54) * formBoost);
+      const awayLambda = Math.max(0.35, aAtt * hDef * (avgGoals * 0.46) * (2 - formBoost * 0.04));
+      const ftGoalsLambda = homeLambda + awayLambda;
+      const fhGoalsLambda = ftGoalsLambda * 0.44;
+
+      let pHome = 0;
+      let pDraw = 0;
+      let pAway = 0;
+      let pBttsYes = 0;
+
+      for (let h = 0; h <= 7; h++) {
+        const ph = poissonPmf(h, homeLambda);
+        for (let a = 0; a <= 7; a++) {
+          const pa = poissonPmf(a, awayLambda);
+          const joint = ph * pa;
+          if (h > a) pHome += joint;
+          else if (h === a) pDraw += joint;
+          else pAway += joint;
+          if (h >= 1 && a >= 1) pBttsYes += joint;
+        }
+      }
+
+      const hCornerRate = hStat.cp > 0 ? Math.max(0.55, (hStat.cf / hStat.cp) / (avgCorners / 2)) : 1.0;
+      const aCornerRate = aStat.cp > 0 ? Math.max(0.55, (aStat.cf / aStat.cp) / (avgCorners / 2)) : 1.0;
+      const homeCornersExp = Math.max(1.5, hCornerRate * aCornerRate * (avgCorners * 0.52));
+      const awayCornersExp = Math.max(1.5, aCornerRate * hCornerRate * (avgCorners * 0.48));
+      const ftCornersExp = homeCornersExp + awayCornersExp;
+      const fhCornersExp = ftCornersExp * 0.45;
+
+      return {
+        homeLambda,
+        awayLambda,
+        ftGoalsLambda,
+        fhGoalsLambda,
+        pHome,
+        pDraw,
+        pAway,
+        pBttsYes,
+        homeCornersExp,
+        awayCornersExp,
+        ftCornersExp,
+        fhCornersExp,
+      };
+    }
+
+    function zoneClass(prob) {
+      if (state.highlight70to90 && prob >= 0.7 && prob <= 0.9) {
+        return "zone-70-90 border border-amber-400";
+      }
+      return "bg-pitch-950/80 border border-pitch-800";
+    }
+
+    // Format live corner display directly from recorded/synced corners without fabricating or mutating values
+    function getLiveCornersDisplay(league, game, proj) {
+      if (game.status === "FINISHED") {
+        if (game.corners && game.corners.includes("-")) {
+          return `FT Corn: <span class="text-amber-300 font-semibold">${game.corners}</span>`;
+        }
+        return `FT Corn: <span class="text-amber-300/70 font-semibold">—</span>`;
+      }
+      if (game.status !== "LIVE") {
+        return `Proj Corn: <span class="text-amber-300 font-semibold">${proj.ftCornersExp.toFixed(1)}</span>`;
+      }
+
+      const minLabel = game.minute ? ` (${game.minute})` : "";
+      if (game.corners && game.corners.includes("-")) {
+        return `Live Corn${minLabel}: <span class="text-amber-300 font-semibold">${game.corners}</span>`;
+      }
+      return `Live Corn${minLabel}: <span class="text-amber-300/70 font-semibold">—</span>`;
+    }
+
+    function renderDailyFixtures() {
+      const league = getActiveLeague();
+      const items = (league.upcoming || []).filter((g) => {
+        if (state.statusFilter === "ALL") return true;
+        return g.status === state.statusFilter;
+      });
+
+      els.statusFilterBtns.forEach((btn) => {
+        const active = btn.dataset.statusFilter === state.statusFilter;
+        btn.className = `status-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+          active
+            ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+            : "bg-pitch-950/70 border-pitch-800 text-emerald-200/70 hover:text-white"
+        }`;
+      });
+
+      if (!items.length) {
+        els.dailyFixturesGrid.innerHTML = `<div class="col-span-full rounded-xl border border-pitch-800 bg-pitch-950/60 p-4 text-xs text-emerald-200/70">No matches in this filter for ${league.name}. Try "All Games" or click "Sync Live Feed (All Leagues)".</div>`;
+        return;
+      }
+
+      els.dailyFixturesGrid.innerHTML = items
+        .map((g) => {
+          const proj = projectMatchup(league, g.home, g.away);
+          let badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">UPCOMING</span>`;
+          if (g.status === "LIVE") {
+            badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 animate-pulse">● LIVE ${g.minute || "2H"}</span>`;
+          } else if (g.status === "FINISHED") {
+            badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">${g.minute || "FT"}</span>`;
+          }
+
+          const centerScore = g.score
+            ? `<span class="px-2.5 py-1 rounded-lg bg-pitch-900 border border-pitch-700 font-extrabold text-sm text-white">${g.score}</span>`
+            : `<span class="text-xs font-bold text-emerald-200/50">VS</span>`;
+
+          const cornersLine = getLiveCornersDisplay(league, g, proj);
+
+          return `
+            <button type="button" data-home="${g.home}" data-away="${g.away}" class="fixture-card text-left rounded-xl bg-pitch-950/80 hover:bg-pitch-850 border border-pitch-800 hover:border-emerald-500/40 p-3.5 transition space-y-2.5 cursor-pointer">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-medium text-emerald-200/80">Start: <strong class="text-emerald-300">${g.date}</strong></span>
+                ${badgeHtml}
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-sm text-white truncate">${g.home}</span>
+                ${centerScore}
+                <span class="font-bold text-sm text-white truncate text-right">${g.away}</span>
+              </div>
+              <div class="flex items-center justify-between text-[11px] text-emerald-200/70 pt-1 border-t border-pitch-800/70">
+                <span>FT / 1H Goals: <strong class="text-emerald-300">${proj.ftGoalsLambda.toFixed(2)}</strong> / <strong class="text-emerald-200">${proj.fhGoalsLambda.toFixed(2)}</strong></span>
+                <span>${cornersLine}</span>
+              </div>
+            </button>
+          `;
+        })
+        .join("");
+
+      els.dailyFixturesGrid.querySelectorAll(".fixture-card").forEach((card) => {
+        card.addEventListener("click", () => {
+          const h = card.dataset.home;
+          const a = card.dataset.away;
+          if (league.teams.includes(h) && league.teams.includes(a) && h !== a) {
+            state.homeTeam = h;
+            state.awayTeam = a;
+            renderAll();
+          }
+        });
+      });
+    }
+
+    function populateTeamSelectors() {
+      const league = getActiveLeague();
+      if (!league.teams.includes(state.homeTeam)) {
+        state.homeTeam = league.teams[0];
+      }
+      if (!league.teams.includes(state.awayTeam) || state.awayTeam === state.homeTeam) {
+        state.awayTeam = league.teams.find((t) => t !== state.homeTeam) || league.teams[1] || league.teams[0];
+      }
+
+      const opts = league.teams
+        .map((t) => `<option value="${t}">${t}</option>`)
+        .join("");
+
+      els.homeSelect.innerHTML = opts;
+      els.awaySelect.innerHTML = opts;
+      els.newHome.innerHTML = opts;
+      els.newAway.innerHTML = opts;
+
+      els.homeSelect.value = state.homeTeam;
+      els.awaySelect.value = state.awayTeam;
+      els.newHome.value = state.homeTeam;
+      els.newAway.value = state.awayTeam;
+    }
+
+    function renderFeaturedFixtures() {
+      const league = getActiveLeague();
+      const featured = league.featured || [];
+      els.featuredFixtures.innerHTML = featured
+        .map(([h, a]) => {
+          const active = state.homeTeam === h && state.awayTeam === a;
+          return `
+            <button type="button" data-feat-home="${h}" data-feat-away="${a}" class="feat-btn px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+              active
+                ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                : "bg-pitch-950 border-pitch-800 text-emerald-200/75 hover:text-white"
+            }">
+              ${h} v ${a}
+            </button>
+          `;
+        })
+        .join("");
+
+      els.featuredFixtures.querySelectorAll(".feat-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.homeTeam = btn.dataset.featHome;
+          state.awayTeam = btn.dataset.featAway;
+          renderAll();
+        });
+      });
+    }
+
+    function renderHeadToHead() {
+      const league = getActiveLeague();
+      const meetings = (league.matches || []).filter(
+        (m) =>
+          (m.home === state.homeTeam && m.away === state.awayTeam) ||
+          (m.home === state.awayTeam && m.away === state.homeTeam)
+      );
+
+      els.h2hCount.textContent = `${meetings.length} ${meetings.length === 1 ? "game" : "games"}`;
+      if (!meetings.length) {
+        els.h2hList.innerHTML = `<p class="text-emerald-200/60">No direct historical meetings recorded for ${state.homeTeam} vs ${state.awayTeam}.</p>`;
+        return;
+      }
+
+      els.h2hList.innerHTML = meetings
+        .slice()
+        .reverse()
+        .map((m) => {
+          const cornText = typeof m.hc === "number" && typeof m.ac === "number" ? ` • Corn ${m.hc}-${m.ac}` : "";
+          return `<div class="flex items-center justify-between rounded-lg bg-pitch-950/70 px-2.5 py-1.5 border border-pitch-800/70">
+            <span>${m.date}</span>
+            <span class="font-semibold text-white">${m.home} ${m.hg} - ${m.ag} ${m.away}</span>
+            <span class="text-amber-300/90">${cornText}</span>
+          </div>`;
+        })
+        .join("");
+    }
+
+    function renderPredictionOutput() {
+      const league = getActiveLeague();
+      const p = projectMatchup(league, state.homeTeam, state.awayTeam);
+
+      const ftOver25 = probOver(2.5, p.ftGoalsLambda);
+      const ftOver15 = probOver(1.5, p.ftGoalsLambda);
+      const fhOver05 = probOver(0.5, p.fhGoalsLambda);
+      const fhOver15 = probOver(1.5, p.fhGoalsLambda);
+
+      const ftCornOver95 = probOver(9.5, p.ftCornersExp);
+      const ftCornOver85 = probOver(8.5, p.ftCornersExp);
+      const fhCornOver45 = probOver(4.5, p.fhCornersExp);
+
+      const allProbs = [
+        p.pHome,
+        p.pDraw,
+        p.pAway,
+        p.pBttsYes,
+        ftOver25,
+        ftOver15,
+        fhOver05,
+        fhOver15,
+        ftCornOver95,
+        ftCornOver85,
+        fhCornOver45,
+      ];
+      const zoneCount = allProbs.filter((v) => v >= 0.7 && v <= 0.9).length;
+      els.kpiAlertCount.textContent = `${zoneCount} market probabilities in 70–90% range`;
+      els.kpiAlertStatus.textContent = state.highlight70to90 ? `Active (${zoneCount})` : "Standby";
+
+      els.predictionCard.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-pitch-800 pb-3">
+          <div>
+            <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-300">${league.name} Projection</p>
+            <h3 class="text-lg sm:text-xl font-extrabold text-white">${state.homeTeam} vs ${state.awayTeam}</h3>
+          </div>
+          <span class="px-3 py-1 rounded-xl text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-400/30">
+            70–90% Zone: ${zoneCount} lines
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div class="rounded-xl p-3 ${zoneClass(p.pHome)}">
+            <p class="text-[11px] text-emerald-200/70">Home (${state.homeTeam})</p>
+            <p class="text-lg font-extrabold text-white mt-0.5">${(p.pHome * 100).toFixed(1)}%</p>
+            <p class="text-xs text-emerald-300">Odds ${probToOdds(p.pHome, state.marginPct)}</p>
+          </div>
+          <div class="rounded-xl p-3 ${zoneClass(p.pDraw)}">
+            <p class="text-[11px] text-emerald-200/70">Draw</p>
+            <p class="text-lg font-extrabold text-white mt-0.5">${(p.pDraw * 100).toFixed(1)}%</p>
+            <p class="text-xs text-emerald-300">Odds ${probToOdds(p.pDraw, state.marginPct)}</p>
+          </div>
+          <div class="rounded-xl p-3 ${zoneClass(p.pAway)}">
+            <p class="text-[11px] text-emerald-200/70">Away (${state.awayTeam})</p>
+            <p class="text-lg font-extrabold text-white mt-0.5">${(p.pAway * 100).toFixed(1)}%</p>
+            <p class="text-xs text-emerald-300">Odds ${probToOdds(p.pAway, state.marginPct)}</p>
+          </div>
+          <div class="rounded-xl p-3 ${zoneClass(p.pBttsYes)}">
+            <p class="text-[11px] text-emerald-200/70">BTTS Yes</p>
+            <p class="text-lg font-extrabold text-amber-300 mt-0.5">${(p.pBttsYes * 100).toFixed(1)}%</p>
+            <p class="text-xs text-emerald-200/75">Odds ${probToOdds(p.pBttsYes, state.marginPct)}</p>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-bold uppercase tracking-wider text-emerald-200/80">1st Half &amp; Full-Time Goals</span>
+            <span class="text-emerald-300 font-semibold">FT xG: ${p.ftGoalsLambda.toFixed(2)} (${state.homeTeam} ${p.homeLambda.toFixed(2)} • ${state.awayTeam} ${p.awayLambda.toFixed(2)}) • 1H xG: ${p.fhGoalsLambda.toFixed(2)}</span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div class="rounded-xl p-3 ${zoneClass(fhOver05)}">
+              <p class="text-[11px] text-emerald-200/70">1H Over 0.5 Goals</p>
+              <p class="text-base font-extrabold text-white">${(fhOver05 * 100).toFixed(1)}%</p>
+              <p class="text-xs text-emerald-300">Odds ${probToOdds(fhOver05, state.marginPct)}</p>
+            </div>
+            <div class="rounded-xl p-3 ${zoneClass(fhOver15)}">
+              <p class="text-[11px] text-emerald-200/70">1H Over 1.5 Goals</p>
+              <p class="text-base font-extrabold text-white">${(fhOver15 * 100).toFixed(1)}%</p>
+              <p class="text-xs text-emerald-300">Odds ${probToOdds(fhOver15, state.marginPct)}</p>
+            </div>
+            <div class="rounded-xl p-3 ${zoneClass(ftOver15)}">
+              <p class="text-[11px] text-emerald-200/70">FT Over 1.5 Goals</p>
+              <p class="text-base font-extrabold text-white">${(ftOver15 * 100).toFixed(1)}%</p>
+              <p class="text-xs text-emerald-300">Odds ${probToOdds(ftOver15, state.marginPct)}</p>
+            </div>
+            <div class="rounded-xl p-3 ${zoneClass(ftOver25)}">
+              <p class="text-[11px] text-emerald-200/70">FT Over 2.5 Goals</p>
+              <p class="text-base font-extrabold text-white">${(ftOver25 * 100).toFixed(1)}%</p>
+              <p class="text-xs text-emerald-300">Odds ${probToOdds(ftOver25, state.marginPct)}</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-1 text-xs">
+            <span class="font-bold uppercase tracking-wider text-amber-300/90">1st Half &amp; Full-Time Corners (2-Team Split)</span>
+            <span class="text-amber-200 font-semibold">FT: ${p.ftCornersExp.toFixed(1)} (${state.homeTeam} ${p.homeCornersExp.toFixed(1)} / ${state.awayTeam} ${p.awayCornersExp.toFixed(1)}) • 1H: ${p.fhCornersExp.toFixed(1)}</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div class="rounded-xl p-3 ${zoneClass(fhCornOver45)}">
+              <p class="text-[11px] text-emerald-200/70">1H Over 4.5 Corners</p>
+              <p class="text-base font-extrabold text-amber-300">${(fhCornOver45 * 100).toFixed(1)}%</p>
+              <p class="text-xs text-emerald-300">Odds ${probToOdds(fhCornOver45, state.marginPct)}</p>
+            </div>
+            <div class="rounded-xl p-3 ${zoneClass(ftCornOver85)}">
+              <p class="text-[11px] text-emerald-200/70">FT Over 8.5 Corners</p>
+              <p class="text-base font-extrabold text-amber-300">${(ftCornOver85 * 100).toFixed(1)}%</p>
+              <p class="text-xs text-emerald-300">Odds ${probToOdds(ftCornOver85, state.marginPct)}</p>
+            </div>
+            <div class="rounded-xl p-3 ${zoneClass(ftCornOver95)}">
+              <p class="text-[11px] text-emerald-200/70">FT Over 9.5 Corners</p>
+              <p class="text-base font-extrabold text-amber-300">${(ftCornOver95 * 100).toFixed(1)}%</p>
+              <p class="text-xs text-emerald-300">Odds ${probToOdds(ftCornOver95, state.marginPct)}</p>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderHistoryTable() {
+      const league = getActiveLeague();
+      const q = (state.searchQuery || "").trim().toLowerCase();
+      const rows = (league.matches || []).filter((m) => {
+        if (!q) return true;
+        return (
+          m.home.toLowerCase().includes(q) ||
+          m.away.toLowerCase().includes(q) ||
+          String(m.date || "").toLowerCase().includes(q)
+        );
+      });
+
+      if (!rows.length) {
+        els.historyTableBody.innerHTML = `<tr><td colspan="5" class="py-4 px-3 text-center text-xs text-emerald-200/60">No matching historical games found.</td></tr>`;
+        return;
+      }
+
+      els.historyTableBody.innerHTML = rows
+        .slice()
+        .reverse()
+        .map((m) => {
+          const cornCell =
+            typeof m.hc === "number" && typeof m.ac === "number"
+              ? `<span class="text-amber-300 font-semibold">${m.hc} - ${m.ac}</span>`
+              : `<span class="text-emerald-200/50">—</span>`;
+          return `<tr class="hover:bg-pitch-850/60 transition">
+            <td class="py-2.5 px-3 text-emerald-200/75 whitespace-nowrap">${m.date}</td>
+            <td class="py-2.5 px-3 font-semibold text-white">${m.home}</td>
+            <td class="py-2.5 px-3 font-bold text-emerald-300 whitespace-nowrap">${m.hg} - ${m.ag}</td>
+            <td class="py-2.5 px-3 font-semibold text-white">${m.away}</td>
+            <td class="py-2.5 px-3 whitespace-nowrap">${cornCell}</td>
+          </tr>`;
+        })
+        .join("");
+    }
+
+    function renderAll() {
+      const league = getActiveLeague();
+      const { avgGoals, avgCorners } = computeLeagueBaselines(league);
+
+      els.leagueTabs.forEach((tab) => {
+        const active = tab.dataset.league === state.leagueKey;
+        tab.className = `league-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer ${
+          active
+            ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+            : "bg-pitch-950/70 border-pitch-800 text-emerald-200/70 hover:text-white"
+        }`;
+      });
+
+      els.alertToggleBtn.textContent = state.highlight70to90 ? "🔔 70–90% Alert: ON" : "🔔 70–90% Alert: OFF";
+      els.alertToggleBtn.className = `px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer ${
+        state.highlight70to90
+          ? "border-amber-400 bg-amber-500/20 text-amber-200"
+          : "border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
+      }`;
+
+      els.kpiLeagueName.textContent = league.name;
+      els.kpiGamesCount.textContent = `${(league.matches || []).length} Historical Games Loaded`;
+      els.kpiAvgGoals.textContent = avgGoals.toFixed(2);
+      els.kpiAvgCorners.textContent = avgCorners.toFixed(2);
+
+      els.formWeightVal.textContent = `${Math.round(state.formWeight * 100)}%`;
+      els.marginSliderVal.textContent = `${state.marginPct.toFixed(1)}%`;
+
+      populateTeamSelectors();
+      renderDailyFixtures();
+      renderFeaturedFixtures();
+      renderHeadToHead();
+      renderPredictionOutput();
+      renderHistoryTable();
+    }
+
+    let autoPollTimer = null;
+
+    function normalizeCornerPair(val) {
+      if (typeof val !== "string" || !val.includes("-")) return null;
+      const parts = val.split("-").map((n) => parseInt(n.trim(), 10));
+      if (Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return null;
+      return `${Math.max(0, parts[0])} - ${Math.max(0, parts[1])}`;
+    }
+
+    function normalizeScorePair(val) {
+      if (typeof val !== "string" || !val.includes("-")) return null;
+      const parts = val.split("-").map((n) => parseInt(n.trim(), 10));
+      if (Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return null;
+      return `${Math.max(0, parts[0])} - ${Math.max(0, parts[1])}`;
+    }
+
+    function normalizeMinute(rawMin, status) {
+      if (status === "FINISHED") return "FT";
+      if (status === "UPCOMING") return "";
+      if (!rawMin) return "";
+      const trimmed = String(rawMin).trim();
+      if (/^(HT|FT)$/i.test(trimmed)) return trimmed.toUpperCase();
+      const digits = trimmed.replace(/\D/g, "");
+      return digits ? `${digits}'` : trimmed;
+    }
+
+    function applyFixtureUpdates(leaguesPayload) {
+      let applied = 0;
+      if (!leaguesPayload || typeof leaguesPayload !== "object") return applied;
+
+      Object.entries(leaguesPayload).forEach(([code, updates]) => {
+        const targetLeague = state.datasets[code];
+        if (!targetLeague || !Array.isArray(updates)) return;
+
+        updates.forEach((u) => {
+          const matchObj = (targetLeague.upcoming || []).find(
+            (g) =>
+              g.home.toLowerCase().includes((u.home || "").toLowerCase()) ||
+              (u.home || "").toLowerCase().includes(g.home.toLowerCase())
+          );
+          if (!matchObj) return;
+
+          if (u.status && ["LIVE", "FINISHED", "UPCOMING"].includes(String(u.status).toUpperCase())) {
+            matchObj.status = String(u.status).toUpperCase();
+          }
+          if (u.minute !== undefined) {
+            matchObj.minute = normalizeMinute(u.minute, matchObj.status);
+          }
+          const normScore = normalizeScorePair(u.score);
+          if (normScore) {
+            matchObj.score = normScore;
+          }
+          const normCorners = normalizeCornerPair(u.corners);
+          if (normCorners) {
+            matchObj.corners = normCorners;
+          }
+          applied += 1;
+        });
+      });
+
+      return applied;
+    }
+
+    async function fetchFromTheSportsDb() {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const endpoints = [
+        "https://www.thesportsdb.com/api/v1/json/3/livescore.php?s=Soccer",
+        `https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d=${todayIso}&s=Soccer`,
+        "https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d=2026-12-07&s=Soccer",
+      ];
+      let matched = 0;
+
+      await Promise.all(
+        endpoints.map(async (url) => {
+          try {
+            const resp = await fetch(url);
+            if (!resp.ok) return;
+            const dbData = await resp.json();
+            const events = Array.isArray(dbData?.events)
+              ? dbData.events
+              : Array.isArray(dbData?.livescore)
+              ? dbData.livescore
+              : [];
+
+            Object.values(state.datasets).forEach((leagueObj) => {
+              (leagueObj.upcoming || []).forEach((g) => {
+                const hit = events.find(
+                  (ev) =>
+                    teamsMatch(g.home, ev.strHomeTeam || "") &&
+                    teamsMatch(g.away, ev.strAwayTeam || "")
+                );
+                if (!hit) return;
+
+                if (
+                  hit.intHomeScore !== null &&
+                  hit.intHomeScore !== undefined &&
+                  hit.intAwayScore !== null &&
+                  hit.intAwayScore !== undefined &&
+                  String(hit.intHomeScore) !== "" &&
+                  String(hit.intAwayScore) !== ""
+                ) {
+                  g.score = `${hit.intHomeScore} - ${hit.intAwayScore}`;
+                }
+
+                if (hit.strStatus === "Match Finished" || hit.strStatus === "FT") {
+                  g.status = "FINISHED";
+                  g.minute = "FT";
+                } else if (hit.strProgress && hit.strProgress !== "" && hit.strProgress !== "0") {
+                  g.status = "LIVE";
+                  g.minute = normalizeMinute(hit.strProgress, "LIVE");
+                }
+
+                if (
+                  hit.intHomeCorner !== undefined &&
+                  hit.intAwayCorner !== undefined &&
+                  hit.intHomeCorner !== null &&
+                  hit.intAwayCorner !== null &&
+                  String(hit.intHomeCorner) !== "" &&
+                  String(hit.intAwayCorner) !== ""
+                ) {
+                  g.corners = `${hit.intHomeCorner} - ${hit.intAwayCorner}`;
+                }
+
+                matched += 1;
+              });
+            });
+          } catch (_) {
+            // Ignore unreachable endpoint
+          }
+        })
+      );
+
+      return matched;
+    }
+
+    function normalizeTeamName(name) {
+      return String(name || "")
+        .toLowerCase()
+        .replace(/\b(f\.?c\.?|a\.?f\.?c\.?|s\.?c\.?|c\.?f\.?|hotspur|athletic|club)\b/g, " ")
+        .replace(/[^a-z0-9\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function teamsMatch(appTeam, apiTeam) {
+      const a = normalizeTeamName(appTeam);
+      const b = normalizeTeamName(apiTeam);
+      if (!a || !b) return false;
+      return a === b || a.includes(b) || b.includes(a);
+    }
+
+    function extractCornerStat(statsArray) {
+      if (!Array.isArray(statsArray)) return null;
+      const hit = statsArray.find((s) =>
+        /corner/i.test(String(s?.name || s?.label || s?.abbreviation || s?.type || ""))
+      );
+      if (!hit) return null;
+      const val = hit.value ?? hit.displayValue ?? hit.home ?? hit.stat;
+      return val !== undefined && val !== null && String(val).trim() !== "" ? String(val).trim() : null;
+    }
+
+    // Pull stored snapshots from worldcup26.ir (livescoreFootball): /meta, /scoreboard, /fixtures, and /summary
+    async function fetchFromLiveScoreboardApi() {
+      const baseUrl = "https://worldcup26.ir";
+      const leagueEndpoints = [
+        { code: "EPL", slug: "eng.1" },
+        { code: "SA", slug: "ita.1" },
+        { code: "BL1", slug: "ger.1" },
+        { code: "LL", slug: "esp.1" },
+      ];
+      const nowCompact = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const datesToCheck = Array.from(new Set([nowCompact, "20261207", "20261206"]));
+      let matched = 0;
+
+      try {
+        const metaResp = await fetch(`${baseUrl}/get/soccer/meta`);
+        if (metaResp.ok) {
+          const metaJson = await metaResp.json();
+          const syncedAt = metaJson?.lastSync || metaJson?.updatedAt || metaJson?.syncTime;
+          if (syncedAt && els.syncLiveStatus) {
+            els.syncLiveStatus.classList.remove("hidden");
+            els.syncLiveStatus.textContent = `Syncing from worldcup26.ir snapshot (meta sync: ${syncedAt})...`;
+          }
+        }
+      } catch (_) {
+        // Proceed even if meta endpoint is unreachable
+      }
+
+      await Promise.all(
+        leagueEndpoints.map(async ({ code, slug }) => {
+          const leagueObj = state.datasets[code];
+          if (!leagueObj) return;
+
+          const candidateEvents = [];
+
+          for (const ymd of datesToCheck) {
+            try {
+              const resp = await fetch(`${baseUrl}/get/soccer/${slug}/scoreboard?dates=${ymd}`);
+              if (!resp.ok) continue;
+              const payload = await resp.json();
+              const list = Array.isArray(payload?.events)
+                ? payload.events
+                : Array.isArray(payload?.matches)
+                ? payload.matches
+                : Array.isArray(payload?.data)
+                ? payload.data
+                : Array.isArray(payload)
+                ? payload
+                : [];
+              candidateEvents.push(...list);
+            } catch (_) {
+              // Continue to next date
+            }
+          }
+
+          try {
+            const fixResp = await fetch(`${baseUrl}/get/soccer/${slug}/fixtures`);
+            if (fixResp.ok) {
+              const fixPayload = await fixResp.json();
+              const fixList = Array.isArray(fixPayload?.fixtures)
+                ? fixPayload.fixtures
+                : Array.isArray(fixPayload?.events)
+                ? fixPayload.events
+                : Array.isArray(fixPayload?.matches)
+                ? fixPayload.matches
+                : Array.isArray(fixPayload?.data)
+                ? fixPayload.data
+                : [];
+              candidateEvents.push(...fixList);
+            }
+          } catch (_) {
+            // Ignore fixtures endpoint errors
+          }
+
+          for (const g of leagueObj.upcoming || []) {
+            const ev = candidateEvents.find((item) => {
+              const competitors = Array.isArray(item?.competitions?.[0]?.competitors)
+                ? item.competitions[0].competitors
+                : [];
+              const homeName =
+                item?.homeTeam?.name ||
+                item?.home?.name ||
+                competitors.find((c) => c.homeAway === "home")?.team?.displayName ||
+                item?.strHomeTeam ||
+                "";
+              const awayName =
+                item?.awayTeam?.name ||
+                item?.away?.name ||
+                competitors.find((c) => c.homeAway === "away")?.team?.displayName ||
+                item?.strAwayTeam ||
+                "";
+              return teamsMatch(g.home, homeName) && teamsMatch(g.away, awayName);
+            });
+
+            if (!ev) continue;
+
+            let summaryObj = ev;
+            const eventId = ev?.id || ev?.eventId || ev?.matchId;
+            if (eventId) {
+              try {
+                const sumResp = await fetch(`${baseUrl}/get/soccer/${slug}/summary?event=${encodeURIComponent(eventId)}`);
+                if (sumResp.ok) {
+                  const sumJson = await sumResp.json();
+                  if (sumJson && typeof sumJson === "object") {
+                    summaryObj = { ...ev, ...(sumJson.summary || sumJson.data || sumJson) };
+                  }
+                }
+              } catch (_) {
+                // Keep base event payload if summary fails
+              }
+            }
+
+            const competitors = Array.isArray(summaryObj?.competitions?.[0]?.competitors)
+              ? summaryObj.competitions[0].competitors
+              : [];
+            const homeComp = competitors.find((c) => c.homeAway === "home");
+            const awayComp = competitors.find((c) => c.homeAway === "away");
+            const boxTeams = Array.isArray(summaryObj?.boxscore?.teams) ? summaryObj.boxscore.teams : [];
+            const boxHome = boxTeams.find((t) => t.homeAway === "home") || boxTeams[0];
+            const boxAway = boxTeams.find((t) => t.homeAway === "away") || boxTeams[1];
+
+            const hg =
+              summaryObj?.homeScore ??
+              summaryObj?.home?.score ??
+              homeComp?.score ??
+              summaryObj?.intHomeScore;
+            const ag =
+              summaryObj?.awayScore ??
+              summaryObj?.away?.score ??
+              awayComp?.score ??
+              summaryObj?.intAwayScore;
+
+            if (hg !== undefined && hg !== null && ag !== undefined && ag !== null && String(hg) !== "" && String(ag) !== "") {
+              g.score = `${hg} - ${ag}`;
+            }
+
+            const statusState = String(
+              summaryObj?.status?.type?.state || summaryObj?.status || summaryObj?.event_status || ""
+            ).toLowerCase();
+            const clockDisplay =
+              summaryObj?.status?.displayClock ||
+              summaryObj?.clock ||
+              summaryObj?.minute ||
+              summaryObj?.elapsed ||
+              "";
+
+            if (statusState.includes("post") || statusState.includes("fin") || statusState === "done") {
+              g.status = "FINISHED";
+              g.minute = "FT";
+            } else if (statusState.includes("in") || statusState.includes("live")) {
+              g.status = "LIVE";
+              g.minute = normalizeMinute(clockDisplay, "LIVE");
+            }
+
+            const hcVal =
+              extractCornerStat(homeComp?.statistics) ||
+              extractCornerStat(boxHome?.statistics) ||
+              extractCornerStat(summaryObj?.statistics);
+            const acVal =
+              extractCornerStat(awayComp?.statistics) ||
+              extractCornerStat(boxAway?.statistics);
+            if (hcVal !== null && acVal !== null) {
+              g.corners = `${hcVal} - ${acVal}`;
+            }
+
+            matched += 1;
+          }
+        })
+      );
+
+      return matched;
+    }
+
+    async function fetchFromSearchFeed() {
+      const leagueSummaries = Object.entries(state.datasets)
+        .map(([code, d]) => {
+          const gamesList = (d.upcoming || [])
+            .map(
+              (g) =>
+                `${g.home} vs ${g.away} (status: ${g.status}, min: ${g.minute || "n/a"}, score: ${g.score || "n/a"}, corners: ${g.corners || "n/a"})`
+            )
+            .join("; ");
+          return `${code} (${d.name}): ${gamesList}`;
+        })
+        .join("\n");
+
+      const prompt = `Search live football match scores, actual live match clock minutes, and live corner counts for these fixtures across Premier League, Serie A, Bundesliga, and LaLiga:
+${leagueSummaries}
+
+Return ONLY valid JSON with this exact shape:
+{
+  "leagues": {
+    "EPL": [ { "home": "...", "away": "...", "status": "LIVE|FINISHED|UPCOMING", "minute": "34'|HT|FT|", "score": "0 - 0", "corners": "3 - 2" } ],
+    "SA":  [ { "home": "...", "away": "...", "status": "LIVE|FINISHED|UPCOMING", "minute": "FT|66'", "score": "3 - 1", "corners": "8 - 3" } ],
+    "BL1": [ { "home": "...", "away": "...", "status": "LIVE|FINISHED|UPCOMING", "minute": "58'|FT", "score": "2 - 1", "corners": "4 - 3" } ],
+    "LL":  [ { "home": "...", "away": "...", "status": "LIVE|FINISHED|UPCOMING", "minute": "62'|FT", "score": "0 - 0", "corners": "2 - 5" } ]
+  }
+}`;
+
+      const apiKey = "";
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+      const resp = await fetch(apiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          tools: [{ google_search: {} }],
+        }),
+      });
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      const data = await resp.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) {
+        throw new Error("No JSON payload returned");
+      }
+      const parsed = JSON.parse(jsonMatch[0]);
+      return applyFixtureUpdates(parsed?.leagues);
+    }
+
+    async function syncLiveFeedAllLeagues() {
+      const startedAt = performance.now();
+      els.syncLiveFeedBtn.disabled = true;
+      els.syncLiveFeedBtn.textContent = "⚡ Syncing...";
+      els.syncLiveStatus.classList.remove("hidden");
+      els.syncLiveStatus.textContent =
+        "Fast-syncing live scores, match clocks & corners across Premier League, Serie A, Bundesliga & LaLiga...";
+
+      const selectedSource = els.feedProviderSelect ? els.feedProviderSelect.value : "AUTO";
+      let totalApplied = 0;
+      let lastError = "";
+
+      try {
+        if (selectedSource === "SCOREBOARD_API") {
+          totalApplied = await fetchFromLiveScoreboardApi();
+        } else if (selectedSource === "THESPORTSDB") {
+          totalApplied = await fetchFromTheSportsDb();
+        } else {
+          const results = await Promise.allSettled([
+            fetchFromLiveScoreboardApi(),
+            fetchFromTheSportsDb(),
+            fetchFromSearchFeed(),
+          ]);
+          results.forEach((r) => {
+            if (r.status === "fulfilled" && typeof r.value === "number") {
+              totalApplied += r.value;
+            } else if (r.status === "rejected" && !lastError) {
+              lastError = r.reason?.message || "feed unavailable";
+            }
+          });
+        }
+
+        const elapsedMs = Math.round(performance.now() - startedAt);
+        renderAll();
+        els.syncLiveStatus.textContent =
+          totalApplied > 0
+            ? `Fast sync completed in ${elapsedMs}ms (${totalApplied} fixture updates applied; corners only from feed).`
+            : `Checked live feeds in ${elapsedMs}ms; no live score/corner updates returned${lastError ? ` (${lastError})` : ""}.`;
+      } catch (err) {
+        const elapsedMs = Math.round(performance.now() - startedAt);
+        renderAll();
+        els.syncLiveStatus.textContent = `Fast sync finished in ${elapsedMs}ms (${err.message || "feed unavailable"}); corners are never manually filled.`;
+      } finally {
+        els.syncLiveFeedBtn.disabled = false;
+        els.syncLiveFeedBtn.textContent = "🌐 Sync Live Feed (All Leagues)";
+      }
+    }
+
+    function toggleAutoPolling() {
+      if (autoPollTimer) {
+        clearInterval(autoPollTimer);
+        autoPollTimer = null;
+        els.autoPollToggleBtn.textContent = "⚡ Auto: OFF";
+        els.autoPollToggleBtn.className =
+          "px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-emerald-500/30 bg-pitch-900 text-emerald-200 hover:bg-pitch-800 transition cursor-pointer";
+        return;
+      }
+
+      els.autoPollToggleBtn.textContent = "⚡ Auto: 20s";
+      els.autoPollToggleBtn.className =
+        "px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-amber-400 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 transition cursor-pointer";
+      syncLiveFeedAllLeagues();
+      autoPollTimer = setInterval(() => {
+        syncLiveFeedAllLeagues();
+      }, 20000);
+    }
+
+    // Event Listeners
+    els.leagueTabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        state.leagueKey = tab.dataset.league;
+        renderAll();
+      });
+    });
+
+    els.statusFilterBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.statusFilter = btn.dataset.statusFilter;
+        renderDailyFixtures();
+      });
+    });
+
+    els.alertToggleBtn.addEventListener("click", () => {
+      state.highlight70to90 = !state.highlight70to90;
+      renderAll();
+    });
+
+    els.syncLiveFeedBtn.addEventListener("click", syncLiveFeedAllLeagues);
+    els.autoPollToggleBtn.addEventListener("click", toggleAutoPolling);
+
+    els.homeSelect.addEventListener("change", (e) => {
+      state.homeTeam = e.target.value;
+      if (state.homeTeam === state.awayTeam) {
+        const league = getActiveLeague();
+        state.awayTeam = league.teams.find((t) => t !== state.homeTeam) || state.awayTeam;
+      }
+      renderAll();
+    });
+
+    els.awaySelect.addEventListener("change", (e) => {
+      state.awayTeam = e.target.value;
+      if (state.awayTeam === state.homeTeam) {
+        const league = getActiveLeague();
+        state.homeTeam = league.teams.find((t) => t !== state.awayTeam) || state.homeTeam;
+      }
+      renderAll();
+    });
+
+    els.swapTeamsBtn.addEventListener("click", () => {
+      const prevHome = state.homeTeam;
+      state.homeTeam = state.awayTeam;
+      state.awayTeam = prevHome;
+      renderAll();
+    });
+
+    els.formWeightSlider.addEventListener("input", (e) => {
+      state.formWeight = parseInt(e.target.value, 10) / 100;
+      renderAll();
+    });
+
+    els.marginSlider.addEventListener("input", (e) => {
+      state.marginPct = parseFloat(e.target.value) || 0;
+      renderPredictionOutput();
+      els.marginSliderVal.textContent = `${state.marginPct.toFixed(1)}%`;
+    });
+
+    els.historySearch.addEventListener("input", (e) => {
+      state.searchQuery = e.target.value;
+      renderHistoryTable();
+    });
+
+    els.toggleAddMatchBtn.addEventListener("click", () => {
+      els.addMatchForm.classList.toggle("hidden");
+      els.addMatchForm.classList.toggle("grid");
+      els.formFeedback.textContent = "";
+    });
+
+    els.cancelMatchBtn.addEventListener("click", () => {
+      els.addMatchForm.classList.add("hidden");
+      els.addMatchForm.classList.remove("grid");
+      els.formFeedback.textContent = "";
+    });
+
+    els.addMatchForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const league = getActiveLeague();
+      const home = els.newHome.value;
+      const away = els.newAway.value;
+      if (!home || !away || home === away) {
+        els.formFeedback.textContent = "Please choose two different teams.";
+        return;
+      }
+      const hg = Math.max(0, parseInt(els.newHg.value, 10) || 0);
+      const ag = Math.max(0, parseInt(els.newAg.value, 10) || 0);
+      const hcVal = els.newHc.value.trim();
+      const acVal = els.newAc.value.trim();
+      const hc = hcVal !== "" ? Math.max(0, parseInt(hcVal, 10) || 0) : null;
+      const ac = acVal !== "" ? Math.max(0, parseInt(acVal, 10) || 0) : null;
+
+      league.matches.push({
+        date: "2026-12-07",
+        home,
+        away,
+        hg,
+        ag,
+        hc,
+        ac,
+      });
+
+      els.newHc.value = "";
+      els.newAc.value = "";
+      els.formFeedback.textContent = `Added ${home} ${hg} - ${ag} ${away} to ${league.name}.`;
+      renderAll();
+      pushCrossDeviceSnapshot("Match added");
+    });
+
+    // Cross-device shared sync for GitHub Pages + live preview environments
+    const SYNC_CHANNEL_KEY = "pitchquant_github_sync_v1";
+    const SYNC_STORAGE_EVENT_KEY = "pitchquant_cross_tab_sync_v1";
+    const RESTFUL_OBJECT_ID_KEY = "pitchquant_restful_object_id_v1";
+    let isApplyingRemoteSync = false;
+    let lastSyncedTimestamp = 0;
+
+    function updateCloudSyncBadge(label, active = false) {
+      if (!els.cloudSyncBadge) return;
+      els.cloudSyncBadge.textContent = label;
+      els.cloudSyncBadge.className = active
+        ? "ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
+        : "ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-pitch-900 text-amber-300 border border-amber-500/30";
+    }
+
+    function buildCompactSnapshot() {
+      const compactLeagues = {};
+      Object.entries(state.datasets).forEach(([code, d]) => {
+        compactLeagues[code] = {
+          upcoming: d.upcoming || [],
+          matches: d.matches || [],
+        };
+      });
+      return {
+        leagues: compactLeagues,
+        updatedAt: Date.now(),
+      };
+    }
+
+    function applySharedSnapshot(snap, sourceLabel = "Cloud") {
+      if (!snap || typeof snap !== "object" || !snap.leagues) return false;
+      if (typeof snap.updatedAt === "number" && snap.updatedAt <= lastSyncedTimestamp) {
+        return false;
+      }
+      isApplyingRemoteSync = true;
+      try {
+        Object.entries(snap.leagues).forEach(([code, data]) => {
+          if (!state.datasets[code] || !data) return;
+          if (Array.isArray(data.upcoming)) {
+            state.datasets[code].upcoming = data.upcoming;
+          }
+          if (Array.isArray(data.matches)) {
+            state.datasets[code].matches = data.matches;
+          }
+        });
+        if (typeof snap.updatedAt === "number") {
+          lastSyncedTimestamp = snap.updatedAt;
+        }
+        renderAll();
+        updateCloudSyncBadge(`☁️ Cloud: Synced (${sourceLabel})`, true);
+        return true;
+      } catch (_) {
+        return false;
+      } finally {
+        setTimeout(() => {
+          isApplyingRemoteSync = false;
+        }, 120);
+      }
+    }
+
+    function getSharedSyncUrls() {
+      const customUrl = window.__PITCHQUANT_SYNC_URL__;
+      if (customUrl) {
+        return {
+          storedObjId: null,
+          targets: [{ readUrl: customUrl, writeUrl: customUrl, method: "POST", mode: "custom" }],
+        };
+      }
+      let storedObjId = null;
+      try {
+        storedObjId = localStorage.getItem(RESTFUL_OBJECT_ID_KEY);
+      } catch (_) {}
+      return {
+        storedObjId,
+        targets: [
+          {
+            readUrl: `https://keyvalue.immanuel.co/api/v1/get/${SYNC_CHANNEL_KEY}`,
+            writeUrl: `https://keyvalue.immanuel.co/api/v1/update/${SYNC_CHANNEL_KEY}`,
+            method: "POST",
+            mode: "kv",
+          },
+          {
+            readUrl: `https://getjson.dev/api/v1/bins/${SYNC_CHANNEL_KEY}`,
+            writeUrl: `https://getjson.dev/api/v1/bins/${SYNC_CHANNEL_KEY}`,
+            method: "PUT",
+            mode: "getjson",
+          },
+          {
+            readUrl: `https://kvdb.io/A1b2C3d4E5f6G7h8I9j0/${SYNC_CHANNEL_KEY}`,
+            writeUrl: `https://kvdb.io/A1b2C3d4E5f6G7h8I9j0/${SYNC_CHANNEL_KEY}`,
+            method: "POST",
+            mode: "kvdb",
+          },
+        ],
+      };
+    }
+
+    async function pullFromRestfulRelay(storedObjId) {
+      const candidateUrls = [];
+      if (storedObjId) {
+        candidateUrls.push(`https://api.restful-api.dev/objects/${encodeURIComponent(storedObjId)}`);
+      }
+      candidateUrls.push("https://api.restful-api.dev/objects");
+
+      for (const url of candidateUrls) {
+        try {
+          const resp = await fetch(`${url}?t=${Date.now()}`, { cache: "no-store" });
+          if (!resp.ok) continue;
+          const json = await resp.json();
+          const items = Array.isArray(json) ? json : [json];
+          const match = items
+            .filter((it) => it?.name === SYNC_CHANNEL_KEY && it?.data?.snapshot)
+            .sort((a, b) => (b?.data?.snapshot?.updatedAt || 0) - (a?.data?.snapshot?.updatedAt || 0))[0];
+          if (match?.id) {
+            try {
+              localStorage.setItem(RESTFUL_OBJECT_ID_KEY, match.id);
+            } catch (_) {}
+          }
+          const snap = match?.data?.snapshot;
+          if (snap && typeof snap.updatedAt === "number") {
+            applySharedSnapshot(snap, "Cloud Relay");
+            return true;
+          }
+        } catch (_) {
+          // Try next relay candidate
+        }
+      }
+      return false;
+    }
+
+    async function pushToRestfulRelay(snap, storedObjId) {
+      try {
+        const bodyPayload = {
+          name: SYNC_CHANNEL_KEY,
+          data: { snapshot: snap },
+        };
+        if (storedObjId) {
+          const putResp = await fetch(`https://api.restful-api.dev/objects/${encodeURIComponent(storedObjId)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(bodyPayload),
+          });
+          if (putResp.ok) return true;
+        }
+        const postResp = await fetch("https://api.restful-api.dev/objects", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(bodyPayload),
+        });
+        if (!postResp.ok) return false;
+        const created = await postResp.json();
+        if (created?.id) {
+          try {
+            localStorage.setItem(RESTFUL_OBJECT_ID_KEY, created.id);
+          } catch (_) {}
+        }
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function pullSharedSnapshotFromNetwork() {
+      const { storedObjId, targets } = getSharedSyncUrls();
+      if (await pullFromRestfulRelay(storedObjId)) {
+        return true;
+      }
+      for (const target of targets) {
+        try {
+          const resp = await fetch(`${target.readUrl}?t=${Date.now()}`, { cache: "no-store" });
+          if (!resp.ok) continue;
+          const raw = await resp.text();
+          if (!raw || raw.trim() === "" || raw.trim() === "null") continue;
+          const parsedOuter = JSON.parse(raw);
+          const snap = parsedOuter?.leagues
+            ? parsedOuter
+            : typeof parsedOuter === "string"
+            ? JSON.parse(parsedOuter)
+            : parsedOuter?.data;
+          if (snap && typeof snap.updatedAt === "number") {
+            applySharedSnapshot(snap, target.mode === "kv" ? "Shared Relay" : "GetJSON Relay");
+            return true;
+          }
+        } catch (_) {
+          // Try next shared relay endpoint
+        }
+      }
+      return false;
+    }
+
+    async function pushCrossDeviceSnapshot(reason = "Sync") {
+      if (isApplyingRemoteSync) return;
+      const snap = buildCompactSnapshot();
+      lastSyncedTimestamp = snap.updatedAt;
+
+      try {
+        localStorage.setItem(SYNC_STORAGE_EVENT_KEY, JSON.stringify(snap));
+      } catch (_) {
+        // Ignore storage quota errors
+      }
+
+      const { storedObjId, targets } = getSharedSyncUrls();
+      let pushed = await pushToRestfulRelay(snap, storedObjId);
+      if (!pushed) {
+        for (const target of targets) {
+          try {
+            const resp = await fetch(target.writeUrl, {
+              method: target.method || "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(snap),
+            });
+            if (resp.ok) {
+              pushed = true;
+              break;
+            }
+          } catch (_) {
+            // Try next shared relay endpoint
+          }
+        }
+      }
+
+      updateCloudSyncBadge(
+        pushed ? `☁️ Cloud: Synced (${reason})` : `☁️ Cloud: Local + Retry (${reason})`,
+        pushed
+      );
+    }
+
+    const baseSyncAllLeagues = syncLiveFeedAllLeagues;
+    syncLiveFeedAllLeagues = async function (...args) {
+      const result = await baseSyncAllLeagues.apply(this, args);
+      await pushCrossDeviceSnapshot("Live Feed");
+      return result;
+    };
+    els.syncLiveFeedBtn.removeEventListener("click", baseSyncAllLeagues);
+    els.syncLiveFeedBtn.addEventListener("click", syncLiveFeedAllLeagues);
+
+    window.addEventListener("storage", (event) => {
+      if (event.key !== SYNC_STORAGE_EVENT_KEY || !event.newValue) return;
+      try {
+        const snap = JSON.parse(event.newValue);
+        applySharedSnapshot(snap, "Browser Tab");
+      } catch (_) {
+        // Ignore malformed event payload
+      }
+    });
+
+    async function startGitHubCloudSyncLoop() {
+      updateCloudSyncBadge("☁️ Cloud: Connected (GitHub)", true);
+      try {
+        const cached = localStorage.getItem(SYNC_STORAGE_EVENT_KEY);
+        if (cached) {
+          applySharedSnapshot(JSON.parse(cached), "Cache");
+        }
+      } catch (_) {
+        // Ignore cache read error
+      }
+
+      await pullSharedSnapshotFromNetwork();
+      setInterval(() => {
+        pullSharedSnapshotFromNetwork();
+      }, 6000);
+    }
+
+    // Boot application
+    renderAll();
+    startGitHubCloudSyncLoop();
+  </script>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const cloudBadge = document.getElementById("cloudSyncBadge");
+    const appId = typeof __app_id !== "undefined" ? __app_id : "default-app-id";
+    let isApplyingRemote = false;
+    let publicBinUrl = null;
+    let lastRemoteUpdatedAt = 0;
+
+    function setCloudBadge(text, isLive = false) {
+      if (!cloudBadge) return;
+      cloudBadge.textContent = text;
+      cloudBadge.className = isLive
+        ? "ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
+        : "ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-pitch-900 text-amber-300 border border-amber-500/30";
+    }
+
+    function serializeSyncState() {
+      const compactLeagues = {};
+      Object.entries(state.datasets).forEach(([code, d]) => {
+        compactLeagues[code] = {
+          upcoming: d.upcoming || [],
+          matches: d.matches || [],
+        };
+      });
+      return {
+        leaguesJson: JSON.stringify(compactLeagues),
+        updatedAt: Date.now(),
+      };
+    }
+
+    function applyRemoteSyncPayload(payload) {
+      if (!payload || !payload.leaguesJson) return;
+      try {
+        const parsed = JSON.parse(payload.leaguesJson);
+        if (!parsed || typeof parsed !== "object") return;
+        isApplyingRemote = true;
+        Object.entries(parsed).forEach(([code, data]) => {
+          if (!state.datasets[code] || !data) return;
+          if (Array.isArray(data.upcoming)) {
+            state.datasets[code].upcoming = data.upcoming;
+          }
+          if (Array.isArray(data.matches)) {
+            state.datasets[code].matches = data.matches;
+          }
+        });
+        renderAll();
+      } catch (err) {
+        console.error("Failed to parse cloud sync payload:", err);
+      } finally {
+        setTimeout(() => {
+          isApplyingRemote = false;
+        }, 120);
+      }
+    }
+
+    function resolveFirebaseConfig() {
+      if (typeof __firebase_config !== "undefined" && __firebase_config) {
+        return typeof __firebase_config === "string"
+          ? JSON.parse(__firebase_config)
+          : __firebase_config;
+      }
+      if (window.__PITCHQUANT_FIREBASE_CONFIG__) {
+        return window.__PITCHQUANT_FIREBASE_CONFIG__;
+      }
+      return null;
+    }
+
+    function resolvePublicCloudSyncConfig() {
+      const cfg = window.__PITCHQUANT_CLOUD_SYNC__ || {};
+      const roomKey = String(cfg.roomKey || appId || "pitchquant-shared-room-v1")
+        .replace(/[^a-zA-Z0-9_-]/g, "_")
+        .slice(0, 64);
+      const endpointUrl =
+        cfg.endpointUrl || `https://api.npoint.io/bins/pitchquant_${roomKey}`;
+      return { roomKey, endpointUrl };
+    }
+
+    async function pullFromPublicCloudBin() {
+      if (!publicBinUrl) return;
+      try {
+        const resp = await fetch(`${publicBinUrl}?t=${Date.now()}`, {
+          cache: "no-store",
+        });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const payload = data?.leaguesJson ? data : data?.data;
+        if (
+          payload &&
+          typeof payload.updatedAt === "number" &&
+          payload.updatedAt > lastRemoteUpdatedAt
+        ) {
+          lastRemoteUpdatedAt = payload.updatedAt;
+          applyRemoteSyncPayload(payload);
+          setCloudBadge("☁️ Cloud: Live synced (GitHub)", true);
+        }
+      } catch (_) {
+        // Ignore transient network errors when polling shared bin
+      }
+    }
+
+    async function pushToPublicCloudBin(payload) {
+      if (!publicBinUrl) return;
+      try {
+        const resp = await fetch(publicBinUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (resp.ok) {
+          setCloudBadge("☁️ Cloud: Pushed from device", true);
+        }
+      } catch (_) {
+        // Keep local state if public bin request fails
+      }
+    }
+
+    async function initPublicGitHubCloudSync() {
+      const { endpointUrl } = resolvePublicCloudSyncConfig();
+      publicBinUrl = endpointUrl;
+      setCloudBadge("☁️ Cloud: Connected (Shared)", true);
+      await pullFromPublicCloudBin();
+      setInterval(pullFromPublicCloudBin, 8000);
+    }
+
+    async function initCrossDeviceCloudSync() {
+      try {
+        const firebaseConfig = resolveFirebaseConfig();
+        if (!firebaseConfig || !firebaseConfig.apiKey) {
+          await initPublicGitHubCloudSync();
+          return;
+        }
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+
+        const user = auth.currentUser;
+        if (!user) {
+          await initPublicGitHubCloudSync();
+          return;
+        }
+
+        // Shared public fixture state doc so laptop sync updates iPhone in real time
+        const sharedDocRef = doc(db, "artifacts", appId, "public", "data", "pitchquant_live_state", "shared_board");
+        setCloudBadge("☁️ Cloud: Connected", true);
+
+        onSnapshot(
+          sharedDocRef,
+          (snap) => {
+            if (!snap.exists()) return;
+            const remoteData = snap.data();
+            if (remoteData && typeof remoteData.updatedAt === "number" && remoteData.updatedAt > lastRemoteUpdatedAt) {
+              lastRemoteUpdatedAt = remoteData.updatedAt;
+              applyRemoteSyncPayload(remoteData);
+              setCloudBadge("☁️ Cloud: Live synced", true);
+            }
+          },
+          (err) => {
+            console.error("Cloud snapshot listener error:", err);
+            setCloudBadge("☁️ Cloud: Listener paused");
+          }
+        );
+
+        // Push updates to cloud after syncing live feeds or adding historical matches
+        const originalSync = window.syncLiveFeedAllLeagues;
+        if (typeof originalSync === "function") {
+          window.syncLiveFeedAllLeagues = async function (...args) {
+            const res = await originalSync.apply(this, args);
+            if (!isApplyingRemote && auth.currentUser) {
+              const payload = serializeSyncState();
+              lastRemoteUpdatedAt = payload.updatedAt;
+              await setDoc(sharedDocRef, payload);
+              setCloudBadge("☁️ Cloud: Pushed from device", true);
+            }
+            return res;
+          };
+        }
+
+        const addForm = document.getElementById("addMatchForm");
+        if (addForm) {
+          addForm.addEventListener("submit", async () => {
+            if (isApplyingRemote || !auth.currentUser) return;
+            setTimeout(async () => {
+              try {
+                const payload = serializeSyncState();
+                lastRemoteUpdatedAt = payload.updatedAt;
+                await setDoc(sharedDocRef, payload);
+                setCloudBadge("☁️ Cloud: Match saved", true);
+              } catch (err) {
+                console.error("Cloud match save error:", err);
+              }
+            }, 50);
+          });
+        }
+      } catch (err) {
+        console.error("Cloud sync init error:", err);
+        await initPublicGitHubCloudSync();
+      }
+    }
+
+    // Wire shared sync push for both Firebase and GitHub Pages fallback
+    const baseSyncFn = window.syncLiveFeedAllLeagues;
+    if (typeof baseSyncFn === "function" && !baseSyncFn.__cloudWrapped) {
+      const wrappedSync = async function (...args) {
+        const res = await baseSyncFn.apply(this, args);
+        if (!isApplyingRemote && publicBinUrl) {
+          const payload = serializeSyncState();
+          lastRemoteUpdatedAt = payload.updatedAt;
+          await pushToPublicCloudBin(payload);
+        }
+        return res;
+      };
+      wrappedSync.__cloudWrapped = true;
+      window.syncLiveFeedAllLeagues = wrappedSync;
+    }
+
+    const historyFormEl = document.getElementById("addMatchForm");
+    if (historyFormEl) {
+      historyFormEl.addEventListener("submit", () => {
+        if (isApplyingRemote || !publicBinUrl) return;
+        setTimeout(async () => {
+          const payload = serializeSyncState();
+          lastRemoteUpdatedAt = payload.updatedAt;
+          await pushToPublicCloudBin(payload);
+        }, 80);
+      });
+    }
+
+    initCrossDeviceCloudSync();
+  </script>
+</body>
+</html>
