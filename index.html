@@ -1252,8 +1252,8 @@
     function renderDailyFixtures() {
       const league = getActiveLeague();
       const visibleGames = (league.upcoming || []).filter((g) => {
+        if (!g || !g.home || !g.away) return false;
         if (g.status === "FINISHED") return isRecentFinished(g);
-        if (g.status === "UPCOMING") return isWithin14Days(g.date);
         return true;
       });
 
@@ -1870,7 +1870,7 @@
                 existing.minute = minute;
                 existing.score = score;
                 updatedCount += 1;
-              } else if (isWithin14Days(formattedDate)) {
+              } else {
                 leagueObj.upcoming.unshift({
                   date: formattedDate,
                   home: homeTeam,
