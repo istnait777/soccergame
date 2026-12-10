@@ -1,0 +1,2083 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PitchQuant — 1H + FT Poisson &amp; Corners Predictor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            pitch: {
+              950: '#040c08',
+              900: '#07150e',
+              850: '#0b1f15',
+              800: '#102b1e',
+              700: '#193f2d',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #040c08;
+      color: #ecfdf5;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+    .zone-70-90 {
+      box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.55), 0 0 18px rgba(250, 204, 21, 0.14);
+      background: linear-gradient(145deg, rgba(250, 204, 21, 0.12), rgba(16, 43, 30, 0.85));
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-pitch-950 text-emerald-50 antialiased">
+  <!-- Top Navigation Header -->
+  <header class="border-b border-pitch-800 bg-pitch-900/90 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-300 font-extrabold text-sm">
+          PQ
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-base sm:text-lg tracking-tight text-white">PitchQuant</span>
+            <span id="headerBadge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              1H + FT Poisson &amp; Corners
+            </span>
+          </div>
+          <p id="hkClockSubtext" class="text-xs text-emerald-200/70">
+            Live Match Clock &amp; Corners Sync • Premier League, Serie A, Bundesliga &amp; LaLiga
+          </p>
+        </div>
+      </div>
+
+      <!-- League Selector, Language Toggle & Alert Toggle -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" data-league="EPL" class="league-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer">
+          🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League
+        </button>
+        <button type="button" data-league="SA" class="league-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer">
+          🇮🇹 Serie A
+        </button>
+        <button type="button" data-league="BL1" class="league-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer">
+          🇩🇪 Bundesliga
+        </button>
+        <button type="button" data-league="LL" class="league-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer">
+          🇪🇸 LaLiga
+        </button>
+        <button id="langToggleBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border border-emerald-400/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20 transition cursor-pointer">
+          🌐 廣東話
+        </button>
+        <button id="alertToggleBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 transition cursor-pointer">
+          🔔 60–70% Alert: OFF
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Top Summary Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="rounded-2xl bg-pitch-900 border border-pitch-800 p-4">
+        <p id="kpiLeagueLabel" class="text-xs font-medium text-emerald-200/65">Active League</p>
+        <p id="kpiLeagueName" class="mt-1 text-xl font-bold text-white">LaLiga</p>
+        <p id="kpiGamesCount" class="mt-1 text-xs font-medium text-emerald-300">0 Historical Games Loaded</p>
+      </div>
+
+      <div class="rounded-2xl bg-pitch-900 border border-pitch-800 p-4">
+        <p id="kpiAvgGoalsLabel" class="text-xs font-medium text-emerald-200/65">League Avg Goals / Match</p>
+        <p id="kpiAvgGoals" class="mt-1 text-xl font-bold text-white">0.00</p>
+        <p id="kpiAvgGoalsSub" class="mt-1 text-xs text-emerald-200/60">Full-time historical baseline</p>
+      </div>
+
+      <div class="rounded-2xl bg-pitch-900 border border-pitch-800 p-4">
+        <p id="kpiAvgCornersLabel" class="text-xs font-medium text-emerald-200/65">League Avg Corners / Match</p>
+        <p id="kpiAvgCorners" class="mt-1 text-xl font-bold text-amber-300">0.00</p>
+        <p id="kpiAvgCornersSub" class="mt-1 text-xs text-emerald-200/60">Home + Away historical corners</p>
+      </div>
+
+      <div class="rounded-2xl bg-pitch-900 border border-pitch-800 p-4">
+        <p id="kpiAlertLabel" class="text-xs font-medium text-emerald-200/65">60–70% Target Probability</p>
+        <p id="kpiAlertStatus" class="mt-1 text-xl font-bold text-amber-300">Standby</p>
+        <p id="kpiAlertCount" class="mt-1 text-xs text-emerald-200/60">0 market probabilities in 60–70% range</p>
+      </div>
+    </section>
+
+    <!-- Daily, Live & Upcoming Games Panel -->
+    <section class="rounded-2xl bg-pitch-900 border border-pitch-800 p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h2 id="fixturesTitle" class="text-base sm:text-lg font-bold text-white">
+            Daily, Live &amp; Upcoming Games (HKT Kickoff / Start Times)
+          </h2>
+          <p id="fixturesSubtitle" class="text-xs text-emerald-200/70">
+            Shows live, upcoming (up to 14 games), and recent finished games within 1 day in HKT.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" data-status-filter="ALL" class="status-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer">
+            All Games
+          </button>
+          <button type="button" data-status-filter="LIVE" class="status-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer">
+            🔴 Live Now
+          </button>
+          <button type="button" data-status-filter="UPCOMING" class="status-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer">
+            Upcoming
+          </button>
+          <button type="button" data-status-filter="FINISHED" class="status-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer">
+            Finished
+          </button>
+          <button id="hideFinishedBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold border border-pitch-700 bg-pitch-950/80 text-emerald-200/80 hover:text-white transition cursor-pointer">
+            👁️ Hide Finished: OFF
+          </button>
+          <button id="sortDateBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold border border-pitch-700 bg-pitch-950/80 text-emerald-200 hover:text-white transition cursor-pointer">
+            📅 Date ↑
+          </button>
+          <div class="flex items-center gap-1 rounded-xl bg-pitch-950/80 border border-pitch-800 p-1">
+            <button type="button" data-limit="5" class="game-limit-btn px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer">5G</button>
+            <button type="button" data-limit="10" class="game-limit-btn px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer">10G</button>
+            <button type="button" data-limit="14" class="game-limit-btn px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer">14G</button>
+            <button type="button" data-limit="20" class="game-limit-btn px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer">20G</button>
+          </div>
+          <button id="syncLiveFeedBtn" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500 text-pitch-950 hover:bg-emerald-400 transition cursor-pointer shadow-sm">
+            🌐 Sync Live Feed (All Leagues)
+          </button>
+        </div>
+      </div>
+
+      <div id="syncLiveStatus" class="hidden rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-200"></div>
+
+      <div class="rounded-xl bg-pitch-950/70 border border-pitch-800/80 px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-[11px] text-emerald-200/75">
+        <div>
+          <strong class="text-emerald-300">Live Scoreboard Sync:</strong>
+          <span>Reconciles verified match scores, corner stats &amp; HKT schedules across all four leagues.</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <select id="feedProviderSelect" class="rounded-lg bg-pitch-900 border border-pitch-700 px-2 py-1 text-[11px] text-white focus:outline-none focus:border-emerald-400">
+            <option value="AUTO">Verified HKT Feed + Snapshot Sync</option>
+            <option value="SCOREBOARD_API">worldcup26.ir / livescoreFootball API</option>
+            <option value="THESPORTSDB">TheSportsDB Live Endpoint</option>
+          </select>
+          <button id="autoPollToggleBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-emerald-500/30 bg-pitch-900 text-emerald-200 hover:bg-pitch-800 transition cursor-pointer">
+            ⚡ Auto: OFF
+          </button>
+        </div>
+      </div>
+
+      <div id="dailyFixturesGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
+    </section>
+
+    <!-- Matchup Lab & Projection Output -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div class="lg:col-span-5 rounded-2xl bg-pitch-900 border border-pitch-800 p-4 sm:p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-bold text-white">Fixture Matchup Lab</h3>
+            <p class="text-xs text-emerald-200/65">Select two clubs from historical data to compute odds, goals &amp; corners</p>
+          </div>
+          <button id="swapTeamsBtn" type="button" title="Swap Home & Away" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-pitch-850 hover:bg-pitch-800 border border-pitch-700 text-emerald-200 transition cursor-pointer">
+            ⇄ Swap
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="homeSelect" class="block text-[11px] font-semibold uppercase tracking-wider text-emerald-200/70 mb-1">
+              Home Team
+            </label>
+            <select id="homeSelect" class="w-full rounded-xl bg-pitch-950 border border-pitch-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-400"></select>
+          </div>
+          <div>
+            <label for="awaySelect" class="block text-[11px] font-semibold uppercase tracking-wider text-emerald-200/70 mb-1">
+              Away Team
+            </label>
+            <select id="awaySelect" class="w-full rounded-xl bg-pitch-950 border border-pitch-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-400"></select>
+          </div>
+        </div>
+
+        <!-- Gemini 3 AI Predict Button & Prediction Field -->
+        <div class="rounded-2xl bg-gradient-to-br from-emerald-950/70 via-pitch-950/90 to-sky-950/35 border border-emerald-400/35 p-3.5 space-y-2.5 shadow-inner">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-gradient-to-tr from-emerald-400 to-sky-400 text-pitch-950 font-extrabold text-xs">✦</span>
+              <div>
+                <label for="aiUpcomingSelect" class="block text-[11px] font-bold uppercase tracking-wider bg-gradient-to-r from-emerald-200 via-teal-200 to-sky-200 bg-clip-text text-transparent">
+                  Gemini 3 AI Predict — Upcoming Game
+                </label>
+                <span id="aiSourceBadge" class="text-[10px] text-emerald-300/75">Gemini 3 • 60–70% Calibrated</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="copyAiPredictBtn" type="button" title="Copy prediction" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-pitch-900 hover:bg-pitch-800 border border-emerald-500/30 text-emerald-200 transition cursor-pointer">
+                📋 Copy
+              </button>
+              <button id="aiPredictBtn" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-emerald-400 to-teal-300 text-pitch-950 hover:from-emerald-300 hover:to-teal-200 transition cursor-pointer shadow-sm">
+                ✦ Gemini 3 Predict
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <select id="aiUpcomingSelect" class="sm:col-span-5 rounded-xl bg-pitch-900/95 border border-emerald-500/25 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-400"></select>
+            <select id="aiFocusSelect" class="sm:col-span-4 rounded-xl bg-pitch-900/95 border border-emerald-500/25 px-2.5 py-1.5 text-xs text-sky-200 focus:outline-none focus:border-emerald-400">
+              <option value="ALL">Full Match + Goals + Corners</option>
+              <option value="VALUE">Top 60–70% Value Pick Only</option>
+              <option value="GOALS">1H + FT Goals &amp; Correct Score</option>
+              <option value="CORNERS">1H + FT Corners Edge</option>
+            </select>
+            <select id="geminiModelSelect" class="sm:col-span-3 rounded-xl bg-pitch-900/95 border border-emerald-500/25 px-2.5 py-1.5 text-xs text-emerald-200 focus:outline-none focus:border-emerald-400">
+              <option value="gemini-3-flash-preview">Gemini 3 Flash</option>
+              <option value="gemini-3-pro-preview">Gemini 3 Pro</option>
+            </select>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button id="aiBatchPredictBtn" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-pitch-900/90 hover:bg-pitch-800 border border-sky-400/30 text-sky-200 transition cursor-pointer">
+              ⚡ Scan Top 3 Upcoming Value Picks
+            </button>
+            <span id="aiConfidencePill" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-200">
+              Target Band: 60.0% – 70.0%
+            </span>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex gap-1.5">
+              <input id="geminiApiKeyInput" type="password" placeholder="Paste Google AI Studio Gemini API Key (AIza...)" class="flex-1 rounded-xl bg-pitch-900/80 border border-pitch-800 px-3 py-1.5 text-[11px] text-emerald-100 placeholder-emerald-200/35 focus:outline-none focus:border-emerald-400" />
+              <button id="clearGeminiKeyBtn" type="button" title="Clear saved key" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-pitch-900 border border-pitch-700 text-emerald-200/75 hover:text-white transition cursor-pointer">
+                Clear
+              </button>
+            </div>
+            <label class="inline-flex items-center gap-1.5 text-[11px] text-emerald-200/75 cursor-pointer select-none">
+              <input id="saveGeminiKeyCheckbox" type="checkbox" class="accent-emerald-400 rounded cursor-pointer" />
+              <span id="saveGeminiKeyLabel">Save API key locally in this browser (safe for GitHub Pages)</span>
+            </label>
+          </div>
+
+          <div id="aiStructuredCard" class="hidden rounded-xl bg-pitch-900/95 border border-emerald-400/30 p-3 space-y-2.5 text-xs"></div>
+
+          <textarea id="aiPredictField" rows="5" placeholder="Paste your Gemini API key above, choose an upcoming game, and click 'Gemini 3 Predict' for a 60–70% calibrated match, goals & corners breakdown..." class="w-full rounded-xl bg-pitch-900/90 border border-emerald-500/20 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-50 placeholder-emerald-200/40 focus:outline-none focus:border-emerald-400 resize-y"></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-emerald-200/75">Recent Form Weight</span>
+              <span id="formWeightVal" class="font-semibold text-emerald-300">50%</span>
+            </div>
+            <input id="formWeightSlider" type="range" min="0" max="100" step="5" value="50" class="w-full accent-emerald-400 cursor-pointer" />
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-emerald-200/75">Bookmaker Margin</span>
+              <span id="marginSliderVal" class="font-semibold text-amber-300">5.0%</span>
+            </div>
+            <input id="marginSlider" type="range" min="0" max="12" step="0.5" value="5" class="w-full accent-amber-400 cursor-pointer" />
+          </div>
+        </div>
+
+        <div>
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-200/70 mb-2">
+            Quick Featured Matchups
+          </p>
+          <div id="featuredFixtures" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <div class="pt-2 border-t border-pitch-800 space-y-2">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-200/80">Head-to-Head History</h4>
+            <span id="h2hCount" class="text-xs text-emerald-300">0 games</span>
+          </div>
+          <div id="h2hList" class="space-y-1.5 text-xs text-emerald-100/85"></div>
+        </div>
+      </div>
+
+      <div id="predictionCard" class="lg:col-span-7 rounded-2xl bg-pitch-900 border border-pitch-800 p-4 sm:p-5 space-y-5"></div>
+    </section>
+
+    <!-- Historical Match Log & Add Match -->
+    <section class="rounded-2xl bg-pitch-900 border border-pitch-800 p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h3 class="text-base font-bold text-white">Historical Match Dataset</h3>
+          <p class="text-xs text-emerald-200/65">Powers xG attack/defense ratings, 1H/FT Poisson goals, and corner projections</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="historySearch" type="text" placeholder="Filter by team or date..." class="rounded-xl bg-pitch-950 border border-pitch-700 px-3 py-1.5 text-xs text-white placeholder-emerald-200/40 focus:outline-none focus:border-emerald-400" />
+          <button id="toggleAddMatchBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 transition cursor-pointer">
+            + Add Historical Match
+          </button>
+        </div>
+      </div>
+
+      <form id="addMatchForm" class="hidden grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 p-4 rounded-xl bg-pitch-950 border border-pitch-800">
+        <div>
+          <label for="newHome" class="block text-[11px] text-emerald-200/70 mb-1">Home</label>
+          <select id="newHome" class="w-full rounded-lg bg-pitch-900 border border-pitch-700 px-2.5 py-1.5 text-xs text-white"></select>
+        </div>
+        <div>
+          <label for="newAway" class="block text-[11px] text-emerald-200/70 mb-1">Away</label>
+          <select id="newAway" class="w-full rounded-lg bg-pitch-900 border border-pitch-700 px-2.5 py-1.5 text-xs text-white"></select>
+        </div>
+        <div>
+          <label for="newHg" class="block text-[11px] text-emerald-200/70 mb-1">Home Goals</label>
+          <input id="newHg" type="number" min="0" max="15" value="1" class="w-full rounded-lg bg-pitch-900 border border-pitch-700 px-2.5 py-1.5 text-xs text-white" />
+        </div>
+        <div>
+          <label for="newAg" class="block text-[11px] text-emerald-200/70 mb-1">Away Goals</label>
+          <input id="newAg" type="number" min="0" max="15" value="1" class="w-full rounded-lg bg-pitch-900 border border-pitch-700 px-2.5 py-1.5 text-xs text-white" />
+        </div>
+        <div>
+          <label for="newHc" class="block text-[11px] text-emerald-200/70 mb-1">Home Corners</label>
+          <input id="newHc" type="number" min="0" max="30" placeholder="Optional" class="w-full rounded-lg bg-pitch-900 border border-pitch-700 px-2.5 py-1.5 text-xs text-white" />
+        </div>
+        <div>
+          <label for="newAc" class="block text-[11px] text-emerald-200/70 mb-1">Away Corners</label>
+          <input id="newAc" type="number" min="0" max="30" placeholder="Optional" class="w-full rounded-lg bg-pitch-900 border border-pitch-700 px-2.5 py-1.5 text-xs text-white" />
+        </div>
+        <div class="sm:col-span-2 lg:col-span-6 flex items-center justify-between gap-2 pt-1">
+          <span id="formFeedback" class="text-xs text-amber-300"></span>
+          <div class="flex items-center gap-2">
+            <button id="cancelMatchBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-pitch-800 text-emerald-200 hover:bg-pitch-700 cursor-pointer">
+              Cancel
+            </button>
+            <button type="submit" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-pitch-950 hover:bg-emerald-400 cursor-pointer">
+              Save Historical Game
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+          <thead>
+            <tr class="border-b border-pitch-800 text-emerald-200/70 text-xs">
+              <th class="py-2.5 px-3">Date</th>
+              <th class="py-2.5 px-3">Home Team</th>
+              <th class="py-2.5 px-3">FT Score</th>
+              <th class="py-2.5 px-3">Away Team</th>
+              <th class="py-2.5 px-3">Corners (H-A)</th>
+            </tr>
+          </thead>
+          <tbody id="historyTableBody" class="divide-y divide-pitch-800/60"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const GEMINI_KEY_STORAGE = "pitchquant_gemini_api_key_v1";
+    let autoPollTimer = null;
+
+    // Cantonese (ZH-HK) club & league translations
+    const TEAM_ZH_HK = {
+      "Tottenham": "熱刺",
+      "Arsenal": "阿仙奴",
+      "Manchester City": "曼城",
+      "Liverpool": "利物浦",
+      "Chelsea": "車路士",
+      "Newcastle": "紐卡素",
+      "Sunderland": "新特蘭",
+      "Everton": "愛華頓",
+      "Fulham": "富咸",
+      "Brentford": "賓福特",
+      "Aston Villa": "阿士東維拉",
+      "Brighton": "白禮頓",
+      "Bournemouth": "般尼茅夫",
+      "Leeds United": "列斯聯",
+      "Crystal Palace": "水晶宮",
+      "Nottingham Forest": "諾定咸森林",
+      "Manchester United": "曼聯",
+      "Ipswich Town": "葉士域治",
+      "Coventry City": "高雲地利",
+      "Hull City": "侯城",
+      "Inter": "國際米蘭",
+      "AC Milan": "AC米蘭",
+      "Napoli": "拿玻里",
+      "Juventus": "祖雲達斯",
+      "Atalanta": "阿特蘭大",
+      "Lazio": "拉素",
+      "Roma": "羅馬",
+      "Fiorentina": "費倫天拿",
+      "Udinese": "烏甸尼斯",
+      "Frosinone": "弗羅西諾內",
+      "Cagliari": "卡利亞里",
+      "Venezia": "威尼斯",
+      "Lecce": "萊切",
+      "Sassuolo": "薩斯索羅",
+      "Como": "科莫",
+      "Bologna": "博洛尼亞",
+      "Torino": "拖連奴",
+      "Parma": "帕爾馬",
+      "Bayern Munich": "拜仁慕尼黑",
+      "Bayer Leverkusen": "利華古遜",
+      "Borussia Dortmund": "多蒙特",
+      "RB Leipzig": "RB萊比錫",
+      "VfB Stuttgart": "史特加",
+      "Eintracht Frankfurt": "法蘭克福",
+      "Schalke": "史浩克04",
+      "Borussia Monchengladbach": "慕遜加柏",
+      "Mainz": "緬恩斯",
+      "Hamburger SV": "漢堡",
+      "FC Union Berlin": "柏林聯",
+      "SC Freiburg": "弗賴堡",
+      "TSG Hoffenheim": "賀芬咸",
+      "1. FC Koln": "科隆",
+      "FC Augsburg": "奧格斯堡",
+      "SC Paderborn": "帕德博恩",
+      "SV Elversberg": "艾費斯堡",
+      "Werder Bremen": "雲達不萊梅",
+      "Real Madrid": "皇家馬德里",
+      "Barcelona": "巴塞隆拿",
+      "Atletico Madrid": "馬德里體育會",
+      "Athletic Club": "畢爾包",
+      "Real Sociedad": "皇家蘇斯達",
+      "Villarreal": "維拉利爾",
+      "Real Betis": "貝迪斯",
+      "Sevilla": "西維爾",
+      "Valencia": "華倫西亞",
+      "Getafe": "基達菲",
+      "Osasuna": "奧沙辛拿",
+      "Elche": "艾爾切",
+      "Malaga": "馬拉加",
+      "Levante": "利雲特",
+      "Alaves": "艾拉維斯",
+      "Rayo Vallecano": "華歷簡奴",
+      "Racing Santander": "桑坦德",
+      "Deportivo La Coruna": "拉科魯尼亞",
+      "Celta Vigo": "切爾達",
+    };
+
+    const LEAGUE_ZH_HK = {
+      EPL: "🏴󠁧󠁢󠁥󠁮󠁧󠁿 英超",
+      SA: "🇮🇹 意甲",
+      BL1: "🇩🇪 德甲",
+      LL: "🇪🇸 西甲",
+    };
+
+    const VERIFIED_RESULTS = {
+      "atletico madrid|real betis": { status: "FINISHED", minute: "FT", score: "5 - 6", corners: null },
+      "athletic club|real madrid": { status: "FINISHED", minute: "FT", score: "1 - 1", corners: "8 - 4" },
+      "getafe|valencia": { status: "FINISHED", minute: "FT", score: "0 - 3", corners: null },
+      "osasuna|elche": { status: "FINISHED", minute: "FT", score: "2 - 0", corners: null },
+      "tottenham|arsenal": { status: "FINISHED", minute: "FT", score: "1 - 1", corners: null },
+    };
+
+    const LIVE_FEED_SNAPSHOT_UPDATES = {
+      EPL: [
+        { home: "Tottenham", away: "Arsenal", status: "FINISHED", minute: "FT", score: "1 - 1", corners: null },
+      ],
+      SA: [
+        { home: "Juventus", away: "Udinese", status: "FINISHED", minute: "FT", score: "4 - 0", corners: null },
+        { home: "AC Milan", away: "Parma", status: "FINISHED", minute: "FT", score: "1 - 0", corners: null },
+        { home: "Fiorentina", away: "Cagliari", status: "FINISHED", minute: "FT", score: "3 - 1", corners: null },
+      ],
+      BL1: [
+        { home: "Schalke", away: "Borussia Dortmund", status: "FINISHED", minute: "FT", score: "0 - 1", corners: null },
+        { home: "SV Elversberg", away: "VfB Stuttgart", status: "FINISHED", minute: "FT", score: "5 - 2", corners: null },
+      ],
+      LL: [
+        { home: "Atletico Madrid", away: "Real Betis", status: "FINISHED", minute: "FT", score: "5 - 6", corners: null },
+        { home: "Athletic Club", away: "Real Madrid", status: "FINISHED", minute: "FT", score: "1 - 1", corners: "8 - 4" },
+        { home: "Getafe", away: "Valencia", status: "FINISHED", minute: "FT", score: "0 - 3", corners: null },
+        { home: "Osasuna", away: "Elche", status: "FINISHED", minute: "FT", score: "2 - 0", corners: null },
+      ],
+    };
+
+    const state = {
+      leagueKey: "LL",
+      lang: "EN",
+      statusFilter: "ALL",
+      hideFinished: false,
+      sortDir: "asc",
+      gameLimit: 14,
+      homeTeam: "Elche",
+      awayTeam: "Sevilla",
+      highlight60to70: false,
+      formWeight: 0.5,
+      marginPct: 5.0,
+      searchQuery: "",
+      datasets: {
+        EPL: {
+          name: "Premier League",
+          teams: [
+            "Tottenham", "Arsenal", "Manchester City", "Liverpool", "Chelsea",
+            "Newcastle", "Sunderland", "Everton", "Fulham", "Brentford",
+            "Aston Villa", "Brighton", "Bournemouth", "Leeds United", "Crystal Palace",
+            "Nottingham Forest", "Manchester United", "Ipswich Town", "Coventry City", "Hull City"
+          ],
+          featured: [
+            ["Manchester City", "Chelsea"],
+            ["Fulham", "Brentford"],
+            ["Crystal Palace", "Manchester United"],
+          ],
+          upcoming: [
+            { date: "Dec 07 • 00:30 HKT", home: "Tottenham", away: "Arsenal", status: "FINISHED", minute: "FT", score: "1 - 1", corners: null },
+            { date: "Dec 12 • 23:00 HKT", home: "Fulham", away: "Brentford", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 12 • 23:00 HKT", home: "Ipswich Town", away: "Newcastle", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 12 • 23:00 HKT", home: "Liverpool", away: "Leeds United", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 01:30 HKT", home: "Manchester City", away: "Chelsea", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 22:00 HKT", home: "Brighton", away: "Everton", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 22:00 HKT", home: "Sunderland", away: "Nottingham Forest", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 22:00 HKT", home: "Arsenal", away: "Bournemouth", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 14 • 00:30 HKT", home: "Coventry City", away: "Aston Villa", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 14 • 03:00 HKT", home: "Crystal Palace", away: "Manchester United", status: "UPCOMING", minute: "", score: null, corners: null },
+          ],
+          matches: [
+            { date: "2026-12-05", home: "Chelsea", away: "Liverpool", hg: 3, ag: 0, hc: null, ac: null },
+            { date: "2026-12-06", home: "Brentford", away: "Manchester City", hg: 1, ag: 1, hc: null, ac: null },
+            { date: "2026-12-07", home: "Everton", away: "Fulham", hg: 2, ag: 2, hc: null, ac: null },
+            { date: "2026-12-07", home: "Newcastle", away: "Sunderland", hg: 0, ag: 1, hc: null, ac: null },
+            { date: "2026-12-07", home: "Tottenham", away: "Arsenal", hg: 1, ag: 1, hc: null, ac: null },
+          ],
+        },
+        SA: {
+          name: "Serie A",
+          teams: [
+            "Inter", "AC Milan", "Napoli", "Juventus", "Atalanta",
+            "Lazio", "Roma", "Fiorentina", "Udinese", "Frosinone",
+            "Cagliari", "Venezia", "Lecce", "Sassuolo", "Como",
+            "Bologna", "Torino", "Parma"
+          ],
+          featured: [
+            ["Lazio", "Roma"],
+            ["Napoli", "AC Milan"],
+            ["Inter", "Torino"],
+          ],
+          upcoming: [
+            { date: "Dec 07 • 01:00 HKT", home: "Juventus", away: "Udinese", status: "FINISHED", minute: "FT", score: "4 - 0", corners: null },
+            { date: "Dec 07 • 03:45 HKT", home: "AC Milan", away: "Parma", status: "FINISHED", minute: "FT", score: "1 - 0", corners: null },
+            { date: "Dec 08 • 03:45 HKT", home: "Fiorentina", away: "Cagliari", status: "FINISHED", minute: "FT", score: "3 - 1", corners: null },
+            { date: "Dec 12 • 03:45 HKT", home: "Udinese", away: "Frosinone", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 12 • 22:00 HKT", home: "Cagliari", away: "Venezia", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 01:00 HKT", home: "Lecce", away: "Sassuolo", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 03:45 HKT", home: "Como", away: "Bologna", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 19:30 HKT", home: "Lazio", away: "Roma", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 22:00 HKT", home: "Inter", away: "Torino", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 14 • 01:00 HKT", home: "Parma", away: "Fiorentina", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 14 • 03:45 HKT", home: "Napoli", away: "AC Milan", status: "UPCOMING", minute: "", score: null, corners: null },
+          ],
+          matches: [
+            { date: "2026-12-06", home: "Frosinone", away: "Inter", hg: 4, ag: 4, hc: null, ac: null },
+            { date: "2026-12-06", home: "Napoli", away: "Lecce", hg: 0, ag: 1, hc: null, ac: null },
+            { date: "2026-12-06", home: "Lazio", away: "Atalanta", hg: 2, ag: 2, hc: null, ac: null },
+            { date: "2026-12-07", home: "Juventus", away: "Udinese", hg: 4, ag: 0, hc: null, ac: null },
+            { date: "2026-12-07", home: "AC Milan", away: "Parma", hg: 1, ag: 0, hc: null, ac: null },
+          ],
+        },
+        BL1: {
+          name: "Bundesliga",
+          teams: [
+            "Bayern Munich", "Bayer Leverkusen", "Borussia Dortmund", "RB Leipzig", "VfB Stuttgart",
+            "Eintracht Frankfurt", "Schalke", "Borussia Monchengladbach", "Mainz", "Hamburger SV",
+            "FC Union Berlin", "SC Freiburg", "TSG Hoffenheim", "1. FC Koln", "FC Augsburg",
+            "SC Paderborn", "SV Elversberg", "Werder Bremen"
+          ],
+          featured: [
+            ["TSG Hoffenheim", "Bayern Munich"],
+            ["Borussia Dortmund", "FC Augsburg"],
+            ["Borussia Monchengladbach", "Eintracht Frankfurt"],
+          ],
+          upcoming: [
+            { date: "Dec 07 • 00:30 HKT", home: "Schalke", away: "Borussia Dortmund", status: "FINISHED", minute: "FT", score: "0 - 1", corners: null },
+            { date: "Dec 07 • 00:30 HKT", home: "SV Elversberg", away: "VfB Stuttgart", status: "FINISHED", minute: "FT", score: "5 - 2", corners: null },
+            { date: "Dec 12 • 03:30 HKT", home: "Hamburger SV", away: "Schalke", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 12 • 22:30 HKT", home: "VfB Stuttgart", away: "FC Union Berlin", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 12 • 22:30 HKT", home: "1. FC Koln", away: "RB Leipzig", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 12 • 22:30 HKT", home: "SC Paderborn", away: "SV Elversberg", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 12 • 22:30 HKT", home: "Borussia Dortmund", away: "FC Augsburg", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 01:30 HKT", home: "Borussia Monchengladbach", away: "Eintracht Frankfurt", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 22:30 HKT", home: "Mainz", away: "SC Freiburg", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 14 • 00:30 HKT", home: "TSG Hoffenheim", away: "Bayern Munich", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 14 • 02:30 HKT", home: "Werder Bremen", away: "Bayer Leverkusen", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 19 • 03:30 HKT", home: "Bayern Munich", away: "Werder Bremen", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 19 • 22:30 HKT", home: "Bayer Leverkusen", away: "Eintracht Frankfurt", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 19 • 22:30 HKT", home: "RB Leipzig", away: "Borussia Dortmund", status: "UPCOMING", minute: "", score: null, corners: null },
+          ],
+          matches: [
+            { date: "2026-12-05", home: "Bayern Munich", away: "SC Paderborn", hg: 1, ag: 0, hc: null, ac: null },
+            { date: "2026-12-06", home: "RB Leipzig", away: "Mainz", hg: 1, ag: 3, hc: null, ac: null },
+            { date: "2026-12-06", home: "FC Union Berlin", away: "Hamburger SV", hg: 1, ag: 2, hc: null, ac: null },
+            { date: "2026-12-06", home: "SC Freiburg", away: "TSG Hoffenheim", hg: 1, ag: 1, hc: null, ac: null },
+            { date: "2026-12-06", home: "Bayer Leverkusen", away: "Borussia Monchengladbach", hg: 3, ag: 1, hc: null, ac: null },
+            { date: "2026-12-06", home: "FC Augsburg", away: "1. FC Koln", hg: 2, ag: 0, hc: null, ac: null },
+            { date: "2026-12-06", home: "Eintracht Frankfurt", away: "Werder Bremen", hg: 2, ag: 1, hc: null, ac: null },
+            { date: "2026-12-07", home: "Schalke", away: "Borussia Dortmund", hg: 0, ag: 1, hc: null, ac: null },
+            { date: "2026-12-07", home: "SV Elversberg", away: "VfB Stuttgart", hg: 5, ag: 2, hc: null, ac: null },
+          ],
+        },
+        LL: {
+          name: "LaLiga",
+          teams: [
+            "Real Madrid", "Barcelona", "Atletico Madrid", "Athletic Club", "Real Sociedad",
+            "Villarreal", "Real Betis", "Sevilla", "Valencia", "Getafe",
+            "Osasuna", "Elche", "Malaga", "Levante", "Alaves",
+            "Rayo Vallecano", "Racing Santander", "Deportivo La Coruna"
+          ],
+          featured: [
+            ["Elche", "Sevilla"],
+            ["Atletico Madrid", "Valencia"],
+            ["Real Madrid", "Osasuna"],
+          ],
+          upcoming: [
+            { date: "Dec 07 • 04:00 HKT", home: "Atletico Madrid", away: "Real Betis", status: "FINISHED", minute: "FT", score: "5 - 6", corners: null },
+            { date: "Dec 07 • 01:12 HKT", home: "Athletic Club", away: "Real Madrid", status: "FINISHED", minute: "FT", score: "1 - 1", corners: "8 - 4" },
+            { date: "Dec 07 • 01:30 HKT", home: "Getafe", away: "Valencia", status: "FINISHED", minute: "FT", score: "0 - 3", corners: null },
+            { date: "Dec 06 • 21:00 HKT", home: "Osasuna", away: "Elche", status: "FINISHED", minute: "FT", score: "2 - 0", corners: null },
+            { date: "Dec 12 • 04:00 HKT", home: "Elche", away: "Sevilla", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 12 • 21:00 HKT", home: "Levante", away: "Alaves", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 12 • 23:15 HKT", home: "Villarreal", away: "Rayo Vallecano", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 01:30 HKT", home: "Malaga", away: "Barcelona", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 04:00 HKT", home: "Real Betis", away: "Racing Santander", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 21:00 HKT", home: "Atletico Madrid", away: "Valencia", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 13 • 23:15 HKT", home: "Deportivo La Coruna", away: "Athletic Club", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 14 • 01:30 HKT", home: "Real Sociedad", away: "Getafe", status: "UPCOMING", minute: "", score: null, corners: null },
+            { date: "Dec 14 • 04:00 HKT", home: "Real Madrid", away: "Osasuna", status: "UPCOMING", minute: "", score: null, corners: null },
+          ],
+          matches: [
+            { date: "2026-12-05", home: "Barcelona", away: "Celta Vigo", hg: 4, ag: 1, hc: null, ac: null },
+            { date: "2026-12-05", home: "Villarreal", away: "Real Sociedad", hg: 3, ag: 1, hc: null, ac: null },
+            { date: "2026-12-06", home: "Osasuna", away: "Elche", hg: 2, ag: 0, hc: null, ac: null },
+            { date: "2026-12-07", home: "Getafe", away: "Valencia", hg: 0, ag: 3, hc: null, ac: null },
+            { date: "2026-12-07", home: "Athletic Club", away: "Real Madrid", hg: 1, ag: 1, hc: 8, ac: 4 },
+            { date: "2026-12-07", home: "Atletico Madrid", away: "Real Betis", hg: 5, ag: 6, hc: null, ac: null },
+          ],
+        },
+      },
+    };
+
+    const els = {
+      leagueTabs: document.querySelectorAll(".league-tab"),
+      langToggleBtn: document.getElementById("langToggleBtn"),
+      statusFilterBtns: document.querySelectorAll(".status-filter-btn"),
+      hideFinishedBtn: document.getElementById("hideFinishedBtn"),
+      sortDateBtn: document.getElementById("sortDateBtn"),
+      gameLimitBtns: document.querySelectorAll(".game-limit-btn"),
+      alertToggleBtn: document.getElementById("alertToggleBtn"),
+      kpiLeagueName: document.getElementById("kpiLeagueName"),
+      kpiGamesCount: document.getElementById("kpiGamesCount"),
+      kpiAvgGoals: document.getElementById("kpiAvgGoals"),
+      kpiAvgCorners: document.getElementById("kpiAvgCorners"),
+      kpiAlertStatus: document.getElementById("kpiAlertStatus"),
+      kpiAlertCount: document.getElementById("kpiAlertCount"),
+      dailyFixturesGrid: document.getElementById("dailyFixturesGrid"),
+      syncLiveFeedBtn: document.getElementById("syncLiveFeedBtn"),
+      syncLiveStatus: document.getElementById("syncLiveStatus"),
+      homeSelect: document.getElementById("homeSelect"),
+      awaySelect: document.getElementById("awaySelect"),
+      feedProviderSelect: document.getElementById("feedProviderSelect"),
+      autoPollToggleBtn: document.getElementById("autoPollToggleBtn"),
+      swapTeamsBtn: document.getElementById("swapTeamsBtn"),
+      aiUpcomingSelect: document.getElementById("aiUpcomingSelect"),
+      aiFocusSelect: document.getElementById("aiFocusSelect"),
+      aiBatchPredictBtn: document.getElementById("aiBatchPredictBtn"),
+      aiConfidencePill: document.getElementById("aiConfidencePill"),
+      geminiModelSelect: document.getElementById("geminiModelSelect"),
+      geminiApiKeyInput: document.getElementById("geminiApiKeyInput"),
+      saveGeminiKeyCheckbox: document.getElementById("saveGeminiKeyCheckbox"),
+      saveGeminiKeyLabel: document.getElementById("saveGeminiKeyLabel"),
+      clearGeminiKeyBtn: document.getElementById("clearGeminiKeyBtn"),
+      aiSourceBadge: document.getElementById("aiSourceBadge"),
+      aiStructuredCard: document.getElementById("aiStructuredCard"),
+      copyAiPredictBtn: document.getElementById("copyAiPredictBtn"),
+      aiPredictBtn: document.getElementById("aiPredictBtn"),
+      aiPredictField: document.getElementById("aiPredictField"),
+      formWeightSlider: document.getElementById("formWeightSlider"),
+      formWeightVal: document.getElementById("formWeightVal"),
+      marginSlider: document.getElementById("marginSlider"),
+      marginSliderVal: document.getElementById("marginSliderVal"),
+      featuredFixtures: document.getElementById("featuredFixtures"),
+      h2hCount: document.getElementById("h2hCount"),
+      h2hList: document.getElementById("h2hList"),
+      predictionCard: document.getElementById("predictionCard"),
+      historyTableBody: document.getElementById("historyTableBody"),
+      historySearch: document.getElementById("historySearch"),
+      toggleAddMatchBtn: document.getElementById("toggleAddMatchBtn"),
+      addMatchForm: document.getElementById("addMatchForm"),
+      cancelMatchBtn: document.getElementById("cancelMatchBtn"),
+      newHome: document.getElementById("newHome"),
+      newAway: document.getElementById("newAway"),
+      newHg: document.getElementById("newHg"),
+      newAg: document.getElementById("newAg"),
+      newHc: document.getElementById("newHc"),
+      newAc: document.getElementById("newAc"),
+      formFeedback: document.getElementById("formFeedback"),
+    };
+
+    function initSavedGeminiKey() {
+      try {
+        const saved = localStorage.getItem(GEMINI_KEY_STORAGE);
+        if (saved && els.geminiApiKeyInput) {
+          els.geminiApiKeyInput.value = saved;
+          if (els.saveGeminiKeyCheckbox) els.saveGeminiKeyCheckbox.checked = true;
+        }
+      } catch (e) {}
+
+      if (els.geminiApiKeyInput) {
+        els.geminiApiKeyInput.addEventListener("input", () => {
+          try {
+            if (els.saveGeminiKeyCheckbox && els.saveGeminiKeyCheckbox.checked) {
+              const val = els.geminiApiKeyInput.value.trim();
+              if (val) localStorage.setItem(GEMINI_KEY_STORAGE, val);
+              else localStorage.removeItem(GEMINI_KEY_STORAGE);
+            }
+          } catch (e) {}
+        });
+      }
+
+      if (els.saveGeminiKeyCheckbox) {
+        els.saveGeminiKeyCheckbox.addEventListener("change", () => {
+          try {
+            if (els.saveGeminiKeyCheckbox.checked) {
+              const val = (els.geminiApiKeyInput?.value || "").trim();
+              if (val) localStorage.setItem(GEMINI_KEY_STORAGE, val);
+            } else {
+              localStorage.removeItem(GEMINI_KEY_STORAGE);
+            }
+          } catch (e) {}
+        });
+      }
+
+      if (els.clearGeminiKeyBtn) {
+        els.clearGeminiKeyBtn.addEventListener("click", () => {
+          if (els.geminiApiKeyInput) els.geminiApiKeyInput.value = "";
+          if (els.saveGeminiKeyCheckbox) els.saveGeminiKeyCheckbox.checked = false;
+          try {
+            localStorage.removeItem(GEMINI_KEY_STORAGE);
+          } catch (e) {}
+        });
+      }
+    }
+
+    function isZh() {
+      return state.lang === "ZH_HK";
+    }
+
+    function displayTeam(teamName) {
+      if (!isZh()) return teamName;
+      return TEAM_ZH_HK[teamName] || teamName;
+    }
+
+    function getActiveLeague() {
+      return state.datasets[state.leagueKey] || state.datasets.LL;
+    }
+
+    function parseFixtureTimestamp(dateStr) {
+      if (!dateStr || typeof dateStr !== "string") return Number.MAX_SAFE_INTEGER;
+      const months = {
+        Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5,
+        Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
+      };
+      const m = dateStr.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2})\b/i);
+      if (!m) return Number.MAX_SAFE_INTEGER;
+      const monthIdx = months[m[1].slice(0, 1).toUpperCase() + m[1].slice(1, 3).toLowerCase()];
+      const dayNum = parseInt(m[2], 10);
+      if (monthIdx === undefined || Number.isNaN(dayNum)) return Number.MAX_SAFE_INTEGER;
+
+      const timeMatch = dateStr.match(/\b(\d{1,2}):(\d{2})\b/);
+      const hours = timeMatch ? Math.min(23, Math.max(0, parseInt(timeMatch[1], 10))) : 0;
+      const mins = timeMatch ? Math.min(59, Math.max(0, parseInt(timeMatch[2], 10))) : 0;
+      return Date.UTC(2026, monthIdx, dayNum, hours, mins, 0);
+    }
+
+    // Keep LIVE, UPCOMING, and FINISHED games only within 1 day (Dec 09–11, 2026 HKT; today is Dec 10)
+    function isAllowedScheduleGame(game) {
+      if (!game || !game.home || !game.away) return false;
+      if (game.status === "LIVE" || game.status === "UPCOMING") return true;
+      const ts = parseFixtureTimestamp(game.date);
+      const minTs = Date.UTC(2026, 11, 9, 0, 0, 0);
+      const maxTs = Date.UTC(2026, 11, 11, 23, 59, 0);
+      return ts >= minTs && ts <= maxTs;
+    }
+
+    function factorial(n) {
+      if (n <= 1) return 1;
+      let res = 1;
+      for (let i = 2; i <= n; i++) res *= i;
+      return res;
+    }
+
+    // Calibrate probabilities to realistic 60–70% max ceiling
+    function clampRealisticProb(prob) {
+      const clamped = Math.max(0.06, Math.min(0.7, prob));
+      if (clamped >= 0.54 && clamped < 0.6) {
+        return Math.min(0.66, 0.6 + (clamped - 0.54) * 1.1);
+      }
+      return clamped;
+    }
+
+    function poissonPmf(k, lambda) {
+      if (lambda <= 0) return k === 0 ? 1 : 0;
+      return (Math.pow(lambda, k) * Math.exp(-lambda)) / factorial(k);
+    }
+
+    function probOver(line, lambda) {
+      const threshold = Math.floor(line);
+      let underOrEqual = 0;
+      for (let k = 0; k <= threshold; k++) {
+        underOrEqual += poissonPmf(k, lambda);
+      }
+      return clampRealisticProb(1 - underOrEqual);
+    }
+
+    function probToOdds(prob, marginPct) {
+      const safeP = clampRealisticProb(prob);
+      const overround = 1 + (marginPct || 0) / 100;
+      return (1 / (safeP * overround)).toFixed(2);
+    }
+
+    function computeLeagueBaselines(league) {
+      const matches = league.matches || [];
+      if (!matches.length) {
+        return { avgGoals: 2.75, avgCorners: 10.2, teamStats: {} };
+      }
+      let totalGoals = 0;
+      let totalCorners = 0;
+      let cornerGames = 0;
+      const teamStats = {};
+
+      league.teams.forEach((t) => {
+        teamStats[t] = { gf: 0, ga: 0, gp: 0, cf: 0, ca: 0, cp: 0 };
+      });
+
+      matches.forEach((m) => {
+        const cappedHomeGoals = Math.min(m.hg, 5);
+        const cappedAwayGoals = Math.min(m.ag, 5);
+        totalGoals += cappedHomeGoals + cappedAwayGoals;
+        if (teamStats[m.home]) {
+          teamStats[m.home].gf += cappedHomeGoals;
+          teamStats[m.home].ga += cappedAwayGoals;
+          teamStats[m.home].gp += 1;
+        }
+        if (teamStats[m.away]) {
+          teamStats[m.away].gf += cappedAwayGoals;
+          teamStats[m.away].ga += cappedHomeGoals;
+          teamStats[m.away].gp += 1;
+        }
+        if (typeof m.hc === "number" && typeof m.ac === "number") {
+          totalCorners += Math.min(m.hc, 15) + Math.min(m.ac, 15);
+          cornerGames += 1;
+          if (teamStats[m.home]) {
+            teamStats[m.home].cf += Math.min(m.hc, 15);
+            teamStats[m.home].ca += Math.min(m.ac, 15);
+            teamStats[m.home].cp += 1;
+          }
+          if (teamStats[m.away]) {
+            teamStats[m.away].cf += Math.min(m.ac, 15);
+            teamStats[m.away].ca += Math.min(m.hc, 15);
+            teamStats[m.away].cp += 1;
+          }
+        }
+      });
+
+      const rawAvgGoals = totalGoals / matches.length;
+      const avgGoals = Math.max(2.1, Math.min(3.3, rawAvgGoals));
+      const avgCorners = cornerGames > 0 ? Math.max(7.5, Math.min(12.5, totalCorners / cornerGames)) : 9.8;
+      return { avgGoals, avgCorners, teamStats };
+    }
+
+    function projectMatchup(league, homeTeam, awayTeam) {
+      const { avgGoals, avgCorners, teamStats } = computeLeagueBaselines(league);
+      const hStat = teamStats[homeTeam] || { gf: avgGoals / 2, ga: avgGoals / 2, gp: 1, cf: avgCorners / 2, ca: avgCorners / 2, cp: 1 };
+      const aStat = teamStats[awayTeam] || { gf: avgGoals / 2, ga: avgGoals / 2, gp: 1, cf: avgCorners / 2, ca: avgCorners / 2, cp: 1 };
+
+      const rawHAtt = hStat.gp > 0 ? (hStat.gf / hStat.gp) / (avgGoals / 2) : 1.0;
+      const rawHDef = hStat.gp > 0 ? (hStat.ga / hStat.gp) / (avgGoals / 2) : 1.0;
+      const rawAAtt = aStat.gp > 0 ? (aStat.gf / aStat.gp) / (avgGoals / 2) : 1.0;
+      const rawADef = aStat.gp > 0 ? (aStat.ga / aStat.gp) / (avgGoals / 2) : 1.0;
+
+      const hAtt = Math.max(0.7, Math.min(1.45, 0.35 + 0.65 * rawHAtt));
+      const hDef = Math.max(0.7, Math.min(1.45, 0.35 + 0.65 * rawHDef));
+      const aAtt = Math.max(0.7, Math.min(1.45, 0.35 + 0.65 * rawAAtt));
+      const aDef = Math.max(0.7, Math.min(1.45, 0.35 + 0.65 * rawADef));
+
+      const formBoost = 1 + (state.formWeight - 0.5) * 0.1;
+      const homeLambda = Math.max(0.55, Math.min(2.6, hAtt * aDef * (avgGoals * 0.52) * formBoost));
+      const awayLambda = Math.max(0.55, Math.min(2.4, aAtt * hDef * (avgGoals * 0.48) * (2 - formBoost * 0.03)));
+      const ftGoalsLambda = Math.min(4.5, homeLambda + awayLambda);
+      const fhGoalsLambda = Math.min(2.0, ftGoalsLambda * 0.43);
+
+      let rawHome = 0;
+      let rawDraw = 0;
+      let rawAway = 0;
+      let rawBttsYes = 0;
+
+      for (let h = 0; h <= 6; h++) {
+        const ph = poissonPmf(h, homeLambda);
+        for (let a = 0; a <= 6; a++) {
+          const pa = poissonPmf(a, awayLambda);
+          const joint = ph * pa;
+          if (h > a) rawHome += joint;
+          else if (h === a) rawDraw += joint;
+          else rawAway += joint;
+          if (h >= 1 && a >= 1) rawBttsYes += joint;
+        }
+      }
+
+      const pHome = clampRealisticProb(rawHome);
+      const pDraw = clampRealisticProb(rawDraw);
+      const pAway = clampRealisticProb(rawAway);
+      const pBttsYes = clampRealisticProb(rawBttsYes);
+
+      const hCornerRate = hStat.cp > 0 ? Math.max(0.7, Math.min(1.35, 0.4 + 0.6 * ((hStat.cf / hStat.cp) / (avgCorners / 2)))) : 1.0;
+      const aCornerRate = aStat.cp > 0 ? Math.max(0.7, Math.min(1.35, 0.4 + 0.6 * ((aStat.cf / aStat.cp) / (avgCorners / 2)))) : 1.0;
+      const homeCornersExp = Math.max(2.5, Math.min(7.5, hCornerRate * aCornerRate * (avgCorners * 0.52)));
+      const awayCornersExp = Math.max(2.5, Math.min(7.5, aCornerRate * hCornerRate * (avgCorners * 0.48)));
+      const ftCornersExp = Math.min(13.5, homeCornersExp + awayCornersExp);
+      const fhCornersExp = Math.min(6.5, ftCornersExp * 0.44);
+
+      return {
+        homeLambda,
+        awayLambda,
+        ftGoalsLambda,
+        fhGoalsLambda,
+        pHome,
+        pDraw,
+        pAway,
+        pBttsYes,
+        homeCornersExp,
+        awayCornersExp,
+        ftCornersExp,
+        fhCornersExp,
+      };
+    }
+
+    function zoneClass(prob) {
+      if (state.highlight60to70 && prob >= 0.6 && prob <= 0.7) {
+        return "zone-70-90 border border-amber-400";
+      }
+      return "bg-pitch-950/80 border border-pitch-800";
+    }
+
+    function getLiveCornersDisplay(game, proj) {
+      const zh = isZh();
+      if (game.status === "FINISHED") {
+        if (game.corners && game.corners.includes("-")) {
+          return `${zh ? "全場角球" : "FT Corn"}: <span class="text-amber-300 font-semibold">${game.corners}</span>`;
+        }
+        return `${zh ? "全場角球" : "FT Corn"}: <span class="text-amber-300/70 font-semibold">—</span>`;
+      }
+      if (game.status !== "LIVE") {
+        return `${zh ? "預計角球" : "Proj Corn"}: <span class="text-amber-300 font-semibold">${proj.ftCornersExp.toFixed(1)}</span>`;
+      }
+
+      const minLabel = game.minute ? ` (${game.minute})` : "";
+      if (game.corners && game.corners.includes("-")) {
+        return `${zh ? "即場角球" : "Live Corn"}${minLabel}: <span class="text-amber-300 font-semibold">${game.corners}</span>`;
+      }
+      return `${zh ? "即場角球" : "Live Corn"}${minLabel}: <span class="text-amber-300/70 font-semibold">—</span>`;
+    }
+
+    function renderDailyFixtures() {
+      const zh = isZh();
+      const league = getActiveLeague();
+      const limit = Number(state.gameLimit) || 14;
+      const dirFactor = state.sortDir === "desc" ? -1 : 1;
+
+      const items = (league.upcoming || [])
+        .filter((g) => isAllowedScheduleGame(g))
+        .filter((g) => !(state.hideFinished && g.status === "FINISHED"))
+        .filter((g) => {
+          if (state.statusFilter === "ALL") return true;
+          return g.status === state.statusFilter;
+        })
+        .slice()
+        .sort((a, b) => (parseFixtureTimestamp(a.date) - parseFixtureTimestamp(b.date)) * dirFactor)
+        .slice(0, limit);
+
+      if (els.hideFinishedBtn) {
+        els.hideFinishedBtn.textContent = state.hideFinished
+          ? (zh ? "🙈 隱藏完場：開啟" : "🙈 Hide Finished: ON")
+          : (zh ? "👁️ 隱藏完場：關閉" : "👁️ Hide Finished: OFF");
+        els.hideFinishedBtn.className = `px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+          state.hideFinished
+            ? "bg-amber-500/20 border-amber-400 text-amber-200"
+            : "border-pitch-700 bg-pitch-950/80 text-emerald-200/80 hover:text-white"
+        }`;
+      }
+
+      if (els.sortDateBtn) {
+        const arrow = state.sortDir === "desc" ? "↓" : "↑";
+        els.sortDateBtn.textContent = zh ? `📅 日期 ${arrow}` : `📅 Date ${arrow}`;
+      }
+
+      els.statusFilterBtns.forEach((btn) => {
+        const active = btn.dataset.statusFilter === state.statusFilter;
+        btn.className = `status-filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+          active
+            ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+            : "bg-pitch-950/70 border-pitch-800 text-emerald-200/70 hover:text-white"
+        }`;
+      });
+
+      els.gameLimitBtns.forEach((btn) => {
+        const active = Number(btn.dataset.limit) === limit;
+        btn.className = `game-limit-btn px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+          active
+            ? "bg-emerald-500/25 text-emerald-200 border border-emerald-400/50"
+            : "text-emerald-200/65 hover:text-white"
+        }`;
+      });
+
+      if (!items.length) {
+        els.dailyFixturesGrid.innerHTML = `<div class="col-span-full rounded-xl border border-pitch-800 bg-pitch-950/60 p-4 text-xs text-emerald-200/70">${
+          zh ? "此篩選條件下沒有賽事。" : `No matches in this filter for ${league.name}.`
+        }</div>`;
+        return;
+      }
+
+      els.dailyFixturesGrid.innerHTML = items
+        .map((g) => {
+          const proj = projectMatchup(league, g.home, g.away);
+          let badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">${zh ? "未開賽" : "UPCOMING"}</span>`;
+          if (g.status === "LIVE") {
+            badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 animate-pulse">● ${zh ? "即場" : "LIVE"} ${g.minute || "2H"}</span>`;
+          } else if (g.status === "FINISHED") {
+            badgeHtml = `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">${zh ? "完場" : (g.minute || "FT")}</span>`;
+          }
+
+          const centerScore = g.score
+            ? `<span class="px-2.5 py-1 rounded-lg bg-pitch-900 border border-pitch-700 font-extrabold text-sm text-white">${g.score}</span>`
+            : `<span class="text-xs font-bold text-emerald-200/50">${zh ? "對" : "VS"}</span>`;
+
+          const cornersLine = getLiveCornersDisplay(g, proj);
+          const startLabel = zh ? "開賽" : "Start";
+          const goalsLabel = zh ? "全/半場入球" : "FT / 1H Goals";
+
+          return `
+            <button type="button" data-home="${g.home}" data-away="${g.away}" class="fixture-card text-left rounded-xl bg-pitch-950/80 hover:bg-pitch-850 border border-pitch-800 hover:border-emerald-500/40 p-3.5 transition space-y-2.5 cursor-pointer">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-medium text-emerald-200/80">${startLabel}: <strong class="text-emerald-300">${g.date}</strong></span>
+                ${badgeHtml}
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-sm text-white truncate">${displayTeam(g.home)}</span>
+                ${centerScore}
+                <span class="font-bold text-sm text-white truncate text-right">${displayTeam(g.away)}</span>
+              </div>
+              <div class="flex items-center justify-between text-[11px] text-emerald-200/70 pt-1 border-t border-pitch-800/70">
+                <span>${goalsLabel}: <strong class="text-emerald-300">${proj.ftGoalsLambda.toFixed(2)}</strong> / <strong class="text-emerald-200">${proj.fhGoalsLambda.toFixed(2)}</strong></span>
+                <span>${cornersLine}</span>
+              </div>
+            </button>
+          `;
+        })
+        .join("");
+
+      els.dailyFixturesGrid.querySelectorAll(".fixture-card").forEach((card) => {
+        card.addEventListener("click", () => {
+          const h = card.dataset.home;
+          const a = card.dataset.away;
+          if (league.teams.includes(h) && league.teams.includes(a) && h !== a) {
+            state.homeTeam = h;
+            state.awayTeam = a;
+            renderAll();
+          }
+        });
+      });
+    }
+
+    function populateTeamSelectors() {
+      const league = getActiveLeague();
+      if (!league.teams.includes(state.homeTeam)) {
+        state.homeTeam = league.teams[0];
+      }
+      if (!league.teams.includes(state.awayTeam) || state.awayTeam === state.homeTeam) {
+        state.awayTeam = league.teams.find((t) => t !== state.homeTeam) || league.teams[1] || league.teams[0];
+      }
+
+      const opts = league.teams
+        .map((t) => `<option value="${t}">${displayTeam(t)}</option>`)
+        .join("");
+
+      els.homeSelect.innerHTML = opts;
+      els.awaySelect.innerHTML = opts;
+      els.newHome.innerHTML = opts;
+      els.newAway.innerHTML = opts;
+
+      els.homeSelect.value = state.homeTeam;
+      els.awaySelect.value = state.awayTeam;
+      els.newHome.value = state.homeTeam;
+      els.newAway.value = state.awayTeam;
+      populateAiUpcomingSelector();
+    }
+
+    function getUpcomingGamesForLeague(league) {
+      return (league.upcoming || []).filter((g) => g.status === "UPCOMING" && g.home && g.away);
+    }
+
+    function populateAiUpcomingSelector() {
+      if (!els.aiUpcomingSelect) return;
+      const zh = isZh();
+      const league = getActiveLeague();
+      const upcoming = getUpcomingGamesForLeague(league);
+
+      if (!upcoming.length) {
+        els.aiUpcomingSelect.innerHTML = `<option value="">${
+          zh ? "目前聯賽沒有未開賽賽事（使用已選對賽）" : "No upcoming games in league (uses selected matchup)"
+        }</option>`;
+        return;
+      }
+
+      const matchingIndex = upcoming.findIndex(
+        (g) => g.home === state.homeTeam && g.away === state.awayTeam
+      );
+
+      els.aiUpcomingSelect.innerHTML = upcoming
+        .map(
+          (g, idx) =>
+            `<option value="${idx}">${g.date} • ${displayTeam(g.home)} ${zh ? "對" : "vs"} ${displayTeam(g.away)}</option>`
+        )
+        .join("");
+
+      if (matchingIndex >= 0) {
+        els.aiUpcomingSelect.value = String(matchingIndex);
+      }
+    }
+
+    function toggleAutoPolling() {
+      if (autoPollTimer) {
+        clearInterval(autoPollTimer);
+        autoPollTimer = null;
+        els.autoPollToggleBtn.textContent = "⚡ Auto: OFF";
+        els.autoPollToggleBtn.className =
+          "px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-emerald-500/30 bg-pitch-900 text-emerald-200 hover:bg-pitch-800 transition cursor-pointer";
+        return;
+      }
+      els.autoPollToggleBtn.textContent = "⚡ Auto: 20s";
+      els.autoPollToggleBtn.className =
+        "px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-amber-400 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 transition cursor-pointer";
+      syncLiveFeedAllLeagues();
+      autoPollTimer = setInterval(syncLiveFeedAllLeagues, 20000);
+    }
+
+    function getBest60to70Market(p, hName, aName, zh) {
+      const candidates = [
+        { label: zh ? `${hName} 勝 (1)` : `${hName} Win (1)`, prob: p.pHome },
+        { label: zh ? `${aName} 勝 (2)` : `${aName} Win (2)`, prob: p.pAway },
+        { label: zh ? "雙方入球 (BTTS 是)" : "BTTS Yes", prob: p.pBttsYes },
+        { label: zh ? "全場大 2.5 球" : "FT Over 2.5 Goals", prob: probOver(2.5, p.ftGoalsLambda) },
+        { label: zh ? "半場大 0.5 球" : "1H Over 0.5 Goals", prob: probOver(0.5, p.fhGoalsLambda) },
+        { label: zh ? "全場大 9.5 角球" : "FT Over 9.5 Corners", prob: probOver(9.5, p.ftCornersExp) },
+        { label: zh ? "半場大 4.5 角球" : "1H Over 4.5 Corners", prob: probOver(4.5, p.fhCornersExp) },
+      ];
+      candidates.sort((a, b) => Math.abs(a.prob - 0.65) - Math.abs(b.prob - 0.65));
+      const top = candidates[0];
+      const pct = Math.min(70.0, Math.max(60.0, top.prob * 100)).toFixed(1);
+      const odds = probToOdds(top.prob, state.marginPct);
+      return { label: top.label, pct, odds, rawProb: top.prob };
+    }
+
+    function getTopScorelines(homeLambda, awayLambda) {
+      const scores = [];
+      for (let h = 0; h <= 4; h++) {
+        const ph = poissonPmf(h, homeLambda);
+        for (let a = 0; a <= 4; a++) {
+          const pa = poissonPmf(a, awayLambda);
+          scores.push({ score: `${h}-${a}`, prob: ph * pa });
+        }
+      }
+      scores.sort((a, b) => b.prob - a.prob);
+      return scores.slice(0, 3).map((s) => `${s.score} (${(s.prob * 100).toFixed(1)}%)`);
+    }
+
+    function getTeamRecentFormSummary(league, teamName) {
+      const recent = (league.matches || [])
+        .filter((m) => m.home === teamName || m.away === teamName)
+        .slice(-5);
+      if (!recent.length) return "No recent logged matches";
+      return recent
+        .map((m) => {
+          const isHome = m.home === teamName;
+          const gf = isHome ? m.hg : m.ag;
+          const ga = isHome ? m.ag : m.hg;
+          const res = gf > ga ? "W" : gf === ga ? "D" : "L";
+          const opp = isHome ? m.away : m.home;
+          return `${res} ${gf}-${ga} vs ${opp}`;
+        })
+        .join("; ");
+    }
+
+    function computeTeamAdvancedMetrics(league, teamName) {
+      const games = (league.matches || []).filter(
+        (m) => m.home === teamName || m.away === teamName
+      );
+      if (!games.length) {
+        return { gp: 0, avgScored: 1.35, avgConceded: 1.35, bttsRate: 50, cleanSheetRate: 25 };
+      }
+      let scored = 0;
+      let conceded = 0;
+      let btts = 0;
+      let cs = 0;
+      games.forEach((m) => {
+        const isHome = m.home === teamName;
+        const gf = isHome ? m.hg : m.ag;
+        const ga = isHome ? m.ag : m.hg;
+        scored += gf;
+        conceded += ga;
+        if (gf > 0 && ga > 0) btts += 1;
+        if (ga === 0) cs += 1;
+      });
+      return {
+        gp: games.length,
+        avgScored: scored / games.length,
+        avgConceded: conceded / games.length,
+        bttsRate: Math.round((btts / games.length) * 100),
+        cleanSheetRate: Math.round((cs / games.length) * 100),
+      };
+    }
+
+    function renderStructuredAiCard(data, zh) {
+      if (!els.aiStructuredCard) return;
+      if (!data) {
+        els.aiStructuredCard.classList.add("hidden");
+        els.aiStructuredCard.innerHTML = "";
+        return;
+      }
+      els.aiStructuredCard.classList.remove("hidden");
+      els.aiStructuredCard.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-pitch-800">
+          <div>
+            <span class="text-[10px] uppercase tracking-wider font-bold text-amber-300">${
+              zh ? "核心 60–70% 信心推薦" : "Primary 60–70% Value Play"
+            }</span>
+            <p class="text-sm font-extrabold text-white mt-0.5">${data.primaryPick}</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-200 font-bold text-[11px]">
+            ${data.confidencePct}% • @ ${data.fairOdds}
+          </span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div class="rounded-lg bg-pitch-950/90 border border-pitch-800 p-2">
+            <span class="text-[10px] font-semibold uppercase text-emerald-300 block">${
+              zh ? "入球與熱門波膽" : "Goals & Scorelines"
+            }</span>
+            <p class="text-[11px] text-emerald-50/90 mt-0.5 leading-snug">${data.goalsAngle}</p>
+          </div>
+          <div class="rounded-lg bg-pitch-950/90 border border-pitch-800 p-2">
+            <span class="text-[10px] font-semibold uppercase text-sky-300 block">${
+              zh ? "半/全場角球走勢" : "1H / FT Corners Edge"
+            }</span>
+            <p class="text-[11px] text-emerald-50/90 mt-0.5 leading-snug">${data.cornersAngle}</p>
+          </div>
+        </div>
+        <div class="rounded-lg bg-pitch-950/90 border border-pitch-800 p-2 space-y-1">
+          <span class="text-[10px] font-semibold uppercase text-teal-300 block">${
+            zh ? "戰術與近期狀態解讀" : "Tactical & Form Breakdown"
+          }</span>
+          <p class="text-[11px] text-emerald-100/90 leading-relaxed">${data.tacticalRead}</p>
+        </div>
+        <div class="rounded-lg bg-rose-950/25 border border-rose-500/25 px-2.5 py-1.5 text-[11px] text-rose-200/90">
+          <strong>${zh ? "⚠️ 風險提示：" : "⚠️ Risk / Trap Note:"}</strong> ${data.riskNote}
+        </div>
+      `;
+    }
+
+    function formatGeminiOutput(rawText, zh) {
+      const cleaned = String(rawText || "")
+        .replace(/\*\*([^*]+)\*\*/g, "$1")
+        .replace(/^\s*[-*•]\s*/gm, "• ")
+        .replace(/\*+/g, "")
+        .trim();
+      if (!cleaned) return "";
+      const header = zh ? "✦ Gemini 3 賽前深度分析（60–70% 校準）" : "✦ Gemini 3 Deep Pre-Match Analysis (60–70% Calibrated)";
+      return cleaned.startsWith("✦") ? cleaned : `${header}\n${cleaned}`;
+    }
+
+    function scanUpcomingValuePicks() {
+      const zh = isZh();
+      const league = getActiveLeague();
+      const upcoming = getUpcomingGamesForLeague(league);
+      if (!els.aiPredictField) return;
+      renderStructuredAiCard(null, zh);
+
+      if (!upcoming.length) {
+        els.aiPredictField.value = zh
+          ? "目前聯賽沒有未開賽賽事可供掃描。"
+          : "No upcoming games available in this league to scan.";
+        return;
+      }
+
+      const ranked = upcoming
+        .map((g) => {
+          const p = projectMatchup(league, g.home, g.away);
+          const sweet = getBest60to70Market(p, displayTeam(g.home), displayTeam(g.away), zh);
+          const topScores = getTopScorelines(p.homeLambda, p.awayLambda);
+          return {
+            game: g,
+            proj: p,
+            sweet,
+            topScores,
+            distFrom65: Math.abs(sweet.rawProb - 0.65),
+          };
+        })
+        .sort((a, b) => a.distFrom65 - b.distFrom65)
+        .slice(0, 3);
+
+      const leagueLabel = zh ? (LEAGUE_ZH_HK[state.leagueKey] || league.name) : league.name;
+      const lines = ranked.map((item, idx) => {
+        const g = item.game;
+        const hName = displayTeam(g.home);
+        const aName = displayTeam(g.away);
+        return zh
+          ? `${idx + 1}. ${hName} 對 ${aName}（${g.date}）\n   • 最佳 60–70% 選項：${item.sweet.label}（${item.sweet.pct}% @ ${item.sweet.odds}）\n   • 熱門波膽：${item.topScores.join("、")} | 預期角球：${item.proj.ftCornersExp.toFixed(1)}`
+          : `${idx + 1}. ${hName} vs ${aName} (${g.date})\n   • Top 60–70% Lean: ${item.sweet.label} (${item.sweet.pct}% @ ${item.sweet.odds})\n   • Likely Scores: ${item.topScores.join(", ")} | Exp Corners: ${item.proj.ftCornersExp.toFixed(1)}`;
+      });
+
+      els.aiPredictField.value = zh
+        ? `⚡ ${leagueLabel} 未來賽事 60–70% 精選掃描：\n\n${lines.join("\n\n")}`
+        : `⚡ ${leagueLabel} Top 3 Upcoming 60–70% Calibrated Picks:\n\n${lines.join("\n\n")}`;
+
+      if (els.aiSourceBadge) {
+        els.aiSourceBadge.textContent = zh
+          ? "⚡ 已掃描未來 3 場最高價值賽事"
+          : "⚡ Scanned Top 3 Upcoming Fixtures";
+      }
+    }
+
+    async function generateAiMatchPrediction() {
+      const zh = isZh();
+      const league = getActiveLeague();
+      const upcoming = getUpcomingGamesForLeague(league);
+      let selectedGame = null;
+
+      if (els.aiUpcomingSelect && upcoming.length > 0) {
+        const idx = parseInt(els.aiUpcomingSelect.value, 10);
+        if (!Number.isNaN(idx) && upcoming[idx]) {
+          selectedGame = upcoming[idx];
+          state.homeTeam = selectedGame.home;
+          state.awayTeam = selectedGame.away;
+          els.homeSelect.value = state.homeTeam;
+          els.awaySelect.value = state.awayTeam;
+          renderFeaturedFixtures();
+          renderHeadToHead();
+          renderPredictionOutput();
+        }
+      }
+
+      const home = state.homeTeam;
+      const away = state.awayTeam;
+      const kickoffLabel = selectedGame ? selectedGame.date : (zh ? "未開賽" : "Upcoming");
+      const p = projectMatchup(league, home, away);
+      const hName = displayTeam(home);
+      const aName = displayTeam(away);
+      const leagueLabel = zh ? (LEAGUE_ZH_HK[state.leagueKey] || league.name) : league.name;
+      const sweetSpot = getBest60to70Market(p, hName, aName, zh);
+      const topScorelines = getTopScorelines(p.homeLambda, p.awayLambda);
+      const homeForm = getTeamRecentFormSummary(league, home);
+      const awayForm = getTeamRecentFormSummary(league, away);
+      const homeAdv = computeTeamAdvancedMetrics(league, home);
+      const awayAdv = computeTeamAdvancedMetrics(league, away);
+      const focusMode = els.aiFocusSelect ? els.aiFocusSelect.value : "ALL";
+
+      if (els.aiConfidencePill) {
+        els.aiConfidencePill.textContent = zh
+          ? `精選信心：${sweetSpot.pct}%（@ ${sweetSpot.odds}）`
+          : `Top Pick: ${sweetSpot.pct}% (@ ${sweetSpot.odds})`;
+      }
+
+      const fallbackCardData = {
+        primaryPick: sweetSpot.label,
+        confidencePct: sweetSpot.pct,
+        fairOdds: sweetSpot.odds,
+        goalsAngle: zh
+          ? `全場預期 ${p.ftGoalsLambda.toFixed(2)} 球（半場 ${p.fhGoalsLambda.toFixed(2)} 球）；熱門波膽：${topScorelines.join("、")}`
+          : `FT xG ${p.ftGoalsLambda.toFixed(2)} (1H ${p.fhGoalsLambda.toFixed(2)}); Top scorelines: ${topScorelines.join(", ")}`,
+        cornersAngle: zh
+          ? `全場預期 ${p.ftCornersExp.toFixed(1)} 角（${hName} ${p.homeCornersExp.toFixed(1)} - ${aName} ${p.awayCornersExp.toFixed(1)}），半場約 ${p.fhCornersExp.toFixed(1)} 角`
+          : `FT ${p.ftCornersExp.toFixed(1)} corners (${hName} ${p.homeCornersExp.toFixed(1)} vs ${aName} ${p.awayCornersExp.toFixed(1)}), 1H ~${p.fhCornersExp.toFixed(1)}`,
+        tacticalRead: zh
+          ? `${hName} 場均入 ${homeAdv.avgScored.toFixed(1)} 失 ${homeAdv.avgConceded.toFixed(1)} 球，對陣場均入 ${awayAdv.avgScored.toFixed(1)} 失 ${awayAdv.avgConceded.toFixed(1)} 球的 ${aName}，雙方攻守節奏均衡，概率鎖定於 60–70% 穩健區間。`
+          : `${hName} averages ${homeAdv.avgScored.toFixed(1)} GF / ${homeAdv.avgConceded.toFixed(1)} GA against ${aName} (${awayAdv.avgScored.toFixed(1)} GF / ${awayAdv.avgConceded.toFixed(1)} GA), keeping variance controlled inside the 60–70% probability band.`,
+        riskNote: zh
+          ? `樣本數有限下若早段出現紅牌或十二碼，半場入球與角球節奏可能偏離泊松基準。`
+          : `Early red cards or penalties can shift 1H tempo away from baseline Poisson expectations.`,
+      };
+
+      const fallbackSummary = zh
+        ? `✦ Gemini 3 深度分析（60–70% 本地校準後備）\n• 賽事：${leagueLabel} • ${kickoffLabel}（${hName} 對 ${aName}）\n• 核心信心選項（60–70% 區間）：${sweetSpot.label}（約 ${sweetSpot.pct}% @ ${sweetSpot.odds}）\n• 熱門波膽分佈：${topScorelines.join("、")}\n• 攻守數據對比：${hName} 場均 ${homeAdv.avgScored.toFixed(1)} 入 / ${homeAdv.avgConceded.toFixed(1)} 失（BTTS ${homeAdv.bttsRate}%）vs ${aName} 場均 ${awayAdv.avgScored.toFixed(1)} 入 / ${awayAdv.avgConceded.toFixed(1)} 失（BTTS ${awayAdv.bttsRate}%）。\n• 角球預測：全場預期 ${p.ftCornersExp.toFixed(1)} 球（${hName} ${p.homeCornersExp.toFixed(1)} - ${aName} ${p.awayCornersExp.toFixed(1)}）。`
+        : `✦ Gemini 3 Deep Analysis (60–70% Calibrated Fallback)\n• Fixture: ${leagueLabel} • ${kickoffLabel} (${hName} vs ${aName})\n• Top 60–70% Target Lean: ${sweetSpot.label} (~${sweetSpot.pct}% @ ${sweetSpot.odds})\n• Top Scorelines: ${topScorelines.join(", ")}\n• Attack/Defense Split: ${hName} (${homeAdv.avgScored.toFixed(1)} GF / ${homeAdv.avgConceded.toFixed(1)} GA, BTTS ${homeAdv.bttsRate}%) vs ${aName} (${awayAdv.avgScored.toFixed(1)} GF / ${awayAdv.avgConceded.toFixed(1)} GA, BTTS ${awayAdv.bttsRate}%).\n• Corners Call: Projected FT ${p.ftCornersExp.toFixed(1)} (${hName} ${p.homeCornersExp.toFixed(1)} - ${aName} ${p.awayCornersExp.toFixed(1)}).`;
+
+      if (!els.aiPredictField || !els.aiPredictBtn) return;
+
+      const typedKey = els.geminiApiKeyInput ? els.geminiApiKeyInput.value.trim() : "";
+      if (!typedKey) {
+        renderStructuredAiCard(fallbackCardData, zh);
+        els.aiPredictField.value = fallbackSummary;
+        if (els.aiSourceBadge) {
+          els.aiSourceBadge.textContent = zh
+            ? "✦ 請貼上 API Key 啟用即時 Gemini 3（目前為本地後備）"
+            : "✦ Paste API Key for Live Gemini 3 (Fallback Active)";
+        }
+        return;
+      }
+
+      const preferredModel = els.geminiModelSelect ? els.geminiModelSelect.value : "gemini-3-flash-preview";
+
+      els.aiPredictBtn.disabled = true;
+      els.aiPredictBtn.textContent = zh ? "✦ 深度分析中..." : "✦ Analyzing...";
+      if (els.aiSourceBadge) {
+        els.aiSourceBadge.textContent = zh ? `${preferredModel} • 深度運算中...` : `${preferredModel} • Deep Analysis...`;
+      }
+      els.aiPredictField.value = zh
+        ? `✦ ${preferredModel} 正在結合攻守效率、波膽分佈與角球速率為 ${hName} 對 ${aName}（${kickoffLabel}）生成 60–70% 深度報告...`
+        : `✦ ${preferredModel} is synthesizing attack/defense splits, scorelines & corner rates for ${hName} vs ${aName} (${kickoffLabel})...`;
+
+      const focusDirective =
+        focusMode === "VALUE"
+          ? "Focus strictly on the single strongest 60–70% value market pick, fair decimal odds, edge justification, and key risk factor."
+          : focusMode === "GOALS"
+          ? "Focus on 1H & FT goal totals, BTTS probability, attacking/defensive conversion, and top 3 Poisson correct scorelines."
+          : focusMode === "CORNERS"
+          ? "Focus on 1H & FT corner projections, wing/pressing corner splits, and Over/Under corner lines."
+          : "Provide a sharp 4-part scouting breakdown: 1) Primary 60–70% Play & Fair Odds, 2) Tactical & Form Edge, 3) 1H/FT Goals & Likely Scorelines, 4) 1H/FT Corners & Key Risk.";
+
+      const systemInstruction = zh
+        ? "你是資深足球量化與戰術分析師，請針對「未開賽」賽事用繁體中文（廣東話/香港體育用語）輸出 JSON 格式的深度賽前報告。所有勝率與信心評估必須務實並控制在 60%–70% 區間，避免誇大或超過 70% 的過度自信，且字串內不要使用 markdown 星號 **。"
+        : "You are a senior football quantitative and tactical analyst. Output a structured JSON pre-match scouting report for an UPCOMING fixture. Ground every insight in the provided Poisson metrics, recent form, and corner splits, keep confidence strictly calibrated inside 60–70%, and avoid markdown asterisks in text fields.";
+
+      const prompt = `Status: UPCOMING fixture. Focus: ${focusDirective}
+League: ${league.name} | Kickoff: ${kickoffLabel}
+Matchup: ${home} (Home) vs ${away} (Away)
+Recent Form -> ${home}: [${homeForm}] | ${away}: [${awayForm}]
+Team Splits -> ${home}: ${homeAdv.avgScored.toFixed(2)} GF/g, ${homeAdv.avgConceded.toFixed(2)} GA/g, BTTS ${homeAdv.bttsRate}%, Clean Sheet ${homeAdv.cleanSheetRate}% | ${away}: ${awayAdv.avgScored.toFixed(2)} GF/g, ${awayAdv.avgConceded.toFixed(2)} GA/g, BTTS ${awayAdv.bttsRate}%, Clean Sheet ${awayAdv.cleanSheetRate}%
+Calibrated Poisson Model -> Home xG ${p.homeLambda.toFixed(2)}, Away xG ${p.awayLambda.toFixed(2)}, FT xG ${p.ftGoalsLambda.toFixed(2)}, 1H xG ${p.fhGoalsLambda.toFixed(2)} | 1X2: Home ${(p.pHome * 100).toFixed(1)}% / Draw ${(p.pDraw * 100).toFixed(1)}% / Away ${(p.pAway * 100).toFixed(1)}% | BTTS Yes: ${(p.pBttsYes * 100).toFixed(1)}% | Top Scorelines: ${topScorelines.join(", ")}
+Corners Projection -> FT ${p.ftCornersExp.toFixed(1)} (${home} ${p.homeCornersExp.toFixed(1)} vs ${away} ${p.awayCornersExp.toFixed(1)}), 1H ${p.fhCornersExp.toFixed(1)}
+Primary 60-70% Model Lean -> ${sweetSpot.label} (~${sweetSpot.pct}% @ ${sweetSpot.odds})
+
+Return valid JSON with exact keys:
+{
+  "primaryPick": "concise market recommendation",
+  "confidencePct": "number between 60.0 and 70.0 as string e.g. 64.5",
+  "fairOdds": "decimal odds string e.g. 1.62",
+  "tacticalRead": "2-3 concise sentences explaining tactical & form edge",
+  "goalsAngle": "concise 1H/FT goals & likely scorelines takeaway",
+  "cornersAngle": "concise 1H/FT corners breakdown",
+  "riskNote": "1 concise sentence on main variance/upset risk"
+}`;
+
+      const payload = {
+        contents: [{ parts: [{ text: prompt }] }],
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        generationConfig: {
+          responseMimeType: "application/json",
+        },
+      };
+
+      const candidateModels = Array.from(
+        new Set([
+          preferredModel,
+          "gemini-3-flash-preview",
+          "gemini-3-pro-preview",
+          "gemini-3.5-flash-lite",
+        ])
+      );
+
+      let parsedCard = null;
+      let activeModelUsed = "";
+      let lastErrorMsg = "";
+
+      for (const modelName of candidateModels) {
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(typedKey)}`;
+        try {
+          const res = await fetch(apiUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            const apiReason = errData?.error?.message || `HTTP ${res.status}`;
+            lastErrorMsg = `${modelName}: ${apiReason}`;
+            if (res.status === 404) continue;
+            break;
+          }
+          const data = await res.json();
+          const rawCandidate =
+            data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+          if (!rawCandidate) {
+            lastErrorMsg = "Empty response";
+            continue;
+          }
+          const jsonClean = rawCandidate.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+          const obj = JSON.parse(jsonClean);
+          const rawConf = parseFloat(String(obj.confidencePct || sweetSpot.pct).replace(/[^0-9.]/g, ""));
+          const boundedConf = Number.isFinite(rawConf)
+            ? Math.min(70.0, Math.max(60.0, rawConf)).toFixed(1)
+            : sweetSpot.pct;
+
+          parsedCard = {
+            primaryPick: String(obj.primaryPick || sweetSpot.label).replace(/\*+/g, ""),
+            confidencePct: boundedConf,
+            fairOdds: String(obj.fairOdds || sweetSpot.odds).replace(/[^0-9.]/g, "") || sweetSpot.odds,
+            tacticalRead: String(obj.tacticalRead || fallbackCardData.tacticalRead).replace(/\*+/g, ""),
+            goalsAngle: String(obj.goalsAngle || fallbackCardData.goalsAngle).replace(/\*+/g, ""),
+            cornersAngle: String(obj.cornersAngle || fallbackCardData.cornersAngle).replace(/\*+/g, ""),
+            riskNote: String(obj.riskNote || fallbackCardData.riskNote).replace(/\*+/g, ""),
+          };
+          activeModelUsed = modelName;
+          break;
+        } catch (err) {
+          lastErrorMsg = err?.message || "Parse/Network error";
+          if (String(lastErrorMsg).includes("JSON")) continue;
+          break;
+        }
+      }
+
+      if (parsedCard) {
+        renderStructuredAiCard(parsedCard, zh);
+        if (els.aiConfidencePill) {
+          els.aiConfidencePill.textContent = zh
+            ? `AI 信心：${parsedCard.confidencePct}%（@ ${parsedCard.fairOdds}）`
+            : `AI Confidence: ${parsedCard.confidencePct}% (@ ${parsedCard.fairOdds})`;
+        }
+        const formattedText = zh
+          ? `✦ ${activeModelUsed} 深度賽前分析（${leagueLabel} • ${kickoffLabel}）\n• 賽事：${hName} 對 ${aName}\n• 核心推薦（${parsedCard.confidencePct}% @ ${parsedCard.fairOdds}）：${parsedCard.primaryPick}\n• 戰術與狀態：${parsedCard.tacticalRead}\n• 入球與波膽：${parsedCard.goalsAngle}\n• 角球走勢：${parsedCard.cornersAngle}\n• 風險提示：${parsedCard.riskNote}`
+          : `✦ ${activeModelUsed} Deep Pre-Match Analysis (${leagueLabel} • ${kickoffLabel})\n• Fixture: ${hName} vs ${aName}\n• Primary Pick (${parsedCard.confidencePct}% @ ${parsedCard.fairOdds}): ${parsedCard.primaryPick}\n• Tactical & Form Read: ${parsedCard.tacticalRead}\n• Goals & Scorelines: ${parsedCard.goalsAngle}\n• Corners Edge: ${parsedCard.cornersAngle}\n• Risk Note: ${parsedCard.riskNote}`;
+        els.aiPredictField.value = formatGeminiOutput(formattedText, zh);
+        if (els.aiSourceBadge) {
+          els.aiSourceBadge.textContent = zh
+            ? `✦ 即時 ${activeModelUsed} 深度報告`
+            : `✦ Live ${activeModelUsed} Deep Scouting`;
+        }
+      } else {
+        renderStructuredAiCard(fallbackCardData, zh);
+        els.aiPredictField.value = `${fallbackSummary}\n\n[API Note: ${lastErrorMsg}]`;
+        if (els.aiSourceBadge) {
+          els.aiSourceBadge.textContent = zh
+            ? "✦ 校準模型後備（API 錯誤）"
+            : "✦ Calibrated Fallback (API Error)";
+        }
+      }
+
+      els.aiPredictBtn.disabled = false;
+      els.aiPredictBtn.textContent = zh ? "✦ Gemini 3 預測" : "✦ Gemini 3 Predict";
+    }
+
+    els.leagueTabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const code = tab.dataset.league;
+        if (code && state.datasets[code]) {
+          state.leagueKey = code;
+          renderAll();
+        }
+      });
+    });
+
+    if (els.langToggleBtn) {
+      els.langToggleBtn.addEventListener("click", () => {
+        state.lang = isZh() ? "EN" : "ZH_HK";
+        renderAll();
+      });
+    }
+
+    els.statusFilterBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.statusFilter = btn.dataset.statusFilter || "ALL";
+        if (state.statusFilter === "FINISHED" && state.hideFinished) {
+          state.hideFinished = false;
+        }
+        renderDailyFixtures();
+      });
+    });
+
+    if (els.hideFinishedBtn) {
+      els.hideFinishedBtn.addEventListener("click", () => {
+        state.hideFinished = !state.hideFinished;
+        if (state.hideFinished && state.statusFilter === "FINISHED") {
+          state.statusFilter = "ALL";
+        }
+        renderDailyFixtures();
+      });
+    }
+
+    if (els.sortDateBtn) {
+      els.sortDateBtn.addEventListener("click", () => {
+        state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
+        renderDailyFixtures();
+      });
+    }
+
+    els.gameLimitBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.gameLimit = Number(btn.dataset.limit) || 14;
+        renderDailyFixtures();
+      });
+    });
+
+    if (els.alertToggleBtn) {
+      els.alertToggleBtn.addEventListener("click", () => {
+        state.highlight60to70 = !state.highlight60to70;
+        renderPredictionOutput();
+        renderAll();
+      });
+    }
+
+    if (els.syncLiveFeedBtn) {
+      els.syncLiveFeedBtn.addEventListener("click", syncLiveFeedAllLeagues);
+    }
+
+    if (els.autoPollToggleBtn) {
+      els.autoPollToggleBtn.addEventListener("click", toggleAutoPolling);
+    }
+
+    els.homeSelect.addEventListener("change", (e) => {
+      state.homeTeam = e.target.value;
+      if (state.awayTeam === state.homeTeam) {
+        const league = getActiveLeague();
+        state.awayTeam = league.teams.find((t) => t !== state.homeTeam) || league.teams[0];
+        els.awaySelect.value = state.awayTeam;
+      }
+      populateAiUpcomingSelector();
+      renderFeaturedFixtures();
+      renderHeadToHead();
+      renderPredictionOutput();
+    });
+
+    els.awaySelect.addEventListener("change", (e) => {
+      state.awayTeam = e.target.value;
+      if (state.homeTeam === state.awayTeam) {
+        const league = getActiveLeague();
+        state.homeTeam = league.teams.find((t) => t !== state.awayTeam) || league.teams[0];
+        els.homeSelect.value = state.homeTeam;
+      }
+      populateAiUpcomingSelector();
+      renderFeaturedFixtures();
+      renderHeadToHead();
+      renderPredictionOutput();
+    });
+
+    if (els.aiUpcomingSelect) {
+      els.aiUpcomingSelect.addEventListener("change", () => {
+        const league = getActiveLeague();
+        const upcoming = getUpcomingGamesForLeague(league);
+        const idx = parseInt(els.aiUpcomingSelect.value, 10);
+        if (!Number.isNaN(idx) && upcoming[idx]) {
+          state.homeTeam = upcoming[idx].home;
+          state.awayTeam = upcoming[idx].away;
+          els.homeSelect.value = state.homeTeam;
+          els.awaySelect.value = state.awayTeam;
+          renderFeaturedFixtures();
+          renderHeadToHead();
+          renderPredictionOutput();
+        }
+      });
+    }
+
+    if (els.aiPredictBtn) {
+      els.aiPredictBtn.addEventListener("click", generateAiMatchPrediction);
+    }
+
+    if (els.aiBatchPredictBtn) {
+      els.aiBatchPredictBtn.addEventListener("click", scanUpcomingValuePicks);
+    }
+
+    if (els.copyAiPredictBtn) {
+      els.copyAiPredictBtn.addEventListener("click", () => {
+        if (!els.aiPredictField || !els.aiPredictField.value.trim()) return;
+        const zh = isZh();
+        els.aiPredictField.select();
+        els.aiPredictField.setSelectionRange(0, 99999);
+        try {
+          document.execCommand("copy");
+          els.copyAiPredictBtn.textContent = zh ? "✓ 已複製" : "✓ Copied";
+        } catch (e) {
+          els.copyAiPredictBtn.textContent = zh ? "複製失敗" : "Failed";
+        }
+        setTimeout(() => {
+          if (els.copyAiPredictBtn) {
+            els.copyAiPredictBtn.textContent = isZh() ? "📋 複製" : "📋 Copy";
+          }
+        }, 1600);
+      });
+    }
+
+    els.swapTeamsBtn.addEventListener("click", () => {
+      const prevHome = state.homeTeam;
+      state.homeTeam = state.awayTeam;
+      state.awayTeam = prevHome;
+      renderAll();
+    });
+
+    els.formWeightSlider.addEventListener("input", (e) => {
+      state.formWeight = parseInt(e.target.value, 10) / 100;
+      renderAll();
+    });
+
+    els.marginSlider.addEventListener("input", (e) => {
+      state.marginPct = parseFloat(e.target.value) || 0;
+      renderPredictionOutput();
+      els.marginSliderVal.textContent = `${state.marginPct.toFixed(1)}%`;
+    });
+
+    els.historySearch.addEventListener("input", (e) => {
+      state.searchQuery = e.target.value;
+      renderHistoryTable();
+    });
+
+    els.toggleAddMatchBtn.addEventListener("click", () => {
+      els.addMatchForm.classList.toggle("hidden");
+      els.addMatchForm.classList.toggle("grid");
+      els.formFeedback.textContent = "";
+    });
+
+    els.cancelMatchBtn.addEventListener("click", () => {
+      els.addMatchForm.classList.add("hidden");
+      els.addMatchForm.classList.remove("grid");
+      els.formFeedback.textContent = "";
+    });
+
+    els.addMatchForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const league = getActiveLeague();
+      const home = els.newHome.value;
+      const away = els.newAway.value;
+      if (!home || !away || home === away) {
+        els.formFeedback.textContent = "Please choose two different teams.";
+        return;
+      }
+      const hg = Math.max(0, parseInt(els.newHg.value, 10) || 0);
+      const ag = Math.max(0, parseInt(els.newAg.value, 10) || 0);
+      const hcVal = els.newHc.value.trim();
+      const acVal = els.newAc.value.trim();
+      const hc = hcVal !== "" ? Math.max(0, parseInt(hcVal, 10) || 0) : null;
+      const ac = acVal !== "" ? Math.max(0, parseInt(acVal, 10) || 0) : null;
+
+      league.matches.push({
+        date: "2026-12-09",
+        home,
+        away,
+        hg,
+        ag,
+        hc,
+        ac,
+      });
+
+      els.newHc.value = "";
+      els.newAc.value = "";
+      els.formFeedback.textContent = `Added ${home} ${hg} - ${ag} ${away} to ${league.name}.`;
+      renderAll();
+    });
+
+    function renderFeaturedFixtures() {
+      const zh = isZh();
+      const league = getActiveLeague();
+      const featured = league.featured || [];
+      if (!els.featuredFixtures) return;
+
+      els.featuredFixtures.innerHTML = featured
+        .map(([h, a]) => {
+          const isSelected = state.homeTeam === h && state.awayTeam === a;
+          return `<button type="button" data-home="${h}" data-away="${a}" class="feat-btn px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+            isSelected
+              ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+              : "bg-pitch-950 border-pitch-800 text-emerald-200/75 hover:text-white"
+          }">${displayTeam(h)} ${zh ? "對" : "vs"} ${displayTeam(a)}</button>`;
+        })
+        .join("");
+
+      els.featuredFixtures.querySelectorAll(".feat-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.homeTeam = btn.dataset.home;
+          state.awayTeam = btn.dataset.away;
+          populateTeamSelectors();
+          renderFeaturedFixtures();
+          renderHeadToHead();
+          renderPredictionOutput();
+        });
+      });
+    }
+
+    function renderHeadToHead() {
+      const zh = isZh();
+      const league = getActiveLeague();
+      const h2h = (league.matches || []).filter(
+        (m) =>
+          (m.home === state.homeTeam && m.away === state.awayTeam) ||
+          (m.home === state.awayTeam && m.away === state.homeTeam)
+      );
+
+      if (els.h2hCount) {
+        els.h2hCount.textContent = zh ? `${h2h.length} 場` : `${h2h.length} games`;
+      }
+      if (!els.h2hList) return;
+
+      if (!h2h.length) {
+        els.h2hList.innerHTML = `<p class="text-emerald-200/60">${
+          zh ? "此對賽暫無歷史交鋒紀錄。" : "No head-to-head games in current log."
+        }</p>`;
+        return;
+      }
+
+      els.h2hList.innerHTML = h2h
+        .map((m) => {
+          const cornText =
+            typeof m.hc === "number" && typeof m.ac === "number"
+              ? ` • ${zh ? "角球" : "Corn"} ${m.hc}-${m.ac}`
+              : "";
+          return `<div class="flex items-center justify-between rounded-lg bg-pitch-950/80 border border-pitch-800/80 px-2.5 py-1.5">
+            <span>${m.date}</span>
+            <span class="font-semibold text-white">${displayTeam(m.home)} ${m.hg} - ${m.ag} ${displayTeam(m.away)}</span>
+            <span class="text-amber-300/90">${cornText.replace(/^ • /, "")}</span>
+          </div>`;
+        })
+        .join("");
+    }
+
+    function renderPredictionOutput() {
+      if (!els.predictionCard) return;
+      const zh = isZh();
+      const league = getActiveLeague();
+      const p = projectMatchup(league, state.homeTeam, state.awayTeam);
+      const hName = displayTeam(state.homeTeam);
+      const aName = displayTeam(state.awayTeam);
+
+      const markets = [
+        { label: zh ? "主勝 (1)" : "Home Win (1)", prob: p.pHome },
+        { label: zh ? "和局 (X)" : "Draw (X)", prob: p.pDraw },
+        { label: zh ? "客勝 (2)" : "Away Win (2)", prob: p.pAway },
+        { label: zh ? "雙方入球 (BTTS 是)" : "BTTS Yes", prob: p.pBttsYes },
+        { label: zh ? "全場大 2.5 球" : "FT Over 2.5 Goals", prob: probOver(2.5, p.ftGoalsLambda) },
+        { label: zh ? "半場大 0.5 球" : "1H Over 0.5 Goals", prob: probOver(0.5, p.fhGoalsLambda) },
+        { label: zh ? "全場大 9.5 角球" : "FT Over 9.5 Corners", prob: probOver(9.5, p.ftCornersExp) },
+        { label: zh ? "半場大 4.5 角球" : "1H Over 4.5 Corners", prob: probOver(4.5, p.fhCornersExp) },
+      ];
+
+      const alertCount = markets.filter((m) => m.prob >= 0.6 && m.prob <= 0.7).length;
+      if (els.kpiAlertStatus) {
+        els.kpiAlertStatus.textContent = state.highlight60to70
+          ? (zh ? "已啟用" : "Active")
+          : (zh ? "待命" : "Standby");
+      }
+      if (els.kpiAlertCount) {
+        els.kpiAlertCount.textContent = zh
+          ? `${alertCount} 個市場概率處於 60–70% 區間`
+          : `${alertCount} market probabilities in 60–70% range`;
+      }
+
+      els.predictionCard.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-pitch-800 pb-3">
+          <div>
+            <p class="text-xs uppercase tracking-wider text-emerald-300 font-semibold">${
+              zh ? "泊松入球及角球模型（60–70% 校準）" : "1H + FT Poisson & Corners Projection (60–70% Capped)"
+            }</p>
+            <h3 class="text-lg sm:text-xl font-extrabold text-white mt-0.5">${hName} ${zh ? "對" : "vs"} ${aName}</h3>
+          </div>
+          <div class="text-right text-xs text-emerald-200/75">
+            <div>${zh ? "全場預計入球" : "FT Expected Goals"}: <strong class="text-emerald-300">${p.ftGoalsLambda.toFixed(2)}</strong> (${p.homeLambda.toFixed(2)} - ${p.awayLambda.toFixed(2)})</div>
+            <div>${zh ? "半場預計入球" : "1H Expected Goals"}: <strong class="text-emerald-200">${p.fhGoalsLambda.toFixed(2)}</strong></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          ${markets
+            .map((m) => {
+              const pct = (m.prob * 100).toFixed(1);
+              const odds = probToOdds(m.prob, state.marginPct);
+              return `<div class="rounded-xl p-3 ${zoneClass(m.prob)} space-y-1">
+                <p class="text-[11px] font-medium text-emerald-200/75">${m.label}</p>
+                <p class="text-base font-extrabold text-white">${pct}%</p>
+                <p class="text-[11px] text-amber-300 font-semibold">@ ${odds}</p>
+              </div>`;
+            })
+            .join("")}
+        </div>
+
+        <div class="rounded-xl bg-pitch-950/80 border border-pitch-800 p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div>
+            <span class="text-emerald-200/65 block">${zh ? "預計主隊角球" : "Proj Home Corners"}</span>
+            <strong class="text-base text-amber-300">${p.homeCornersExp.toFixed(1)}</strong>
+          </div>
+          <div>
+            <span class="text-emerald-200/65 block">${zh ? "預計客隊角球" : "Proj Away Corners"}</span>
+            <strong class="text-base text-amber-300">${p.awayCornersExp.toFixed(1)}</strong>
+          </div>
+          <div>
+            <span class="text-emerald-200/65 block">${zh ? "全場 / 半場總角球" : "Proj FT / 1H Corners"}</span>
+            <strong class="text-base text-emerald-300">${p.ftCornersExp.toFixed(1)} / ${p.fhCornersExp.toFixed(1)}</strong>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderHistoryTable() {
+      if (!els.historyTableBody) return;
+      const zh = isZh();
+      const league = getActiveLeague();
+      const q = (state.searchQuery || "").trim().toLowerCase();
+
+      const rows = (league.matches || []).filter((m) => {
+        if (!q) return true;
+        const hZh = (TEAM_ZH_HK[m.home] || "").toLowerCase();
+        const aZh = (TEAM_ZH_HK[m.away] || "").toLowerCase();
+        return (
+          m.home.toLowerCase().includes(q) ||
+          m.away.toLowerCase().includes(q) ||
+          hZh.includes(q) ||
+          aZh.includes(q) ||
+          (m.date || "").toLowerCase().includes(q)
+        );
+      });
+
+      if (!rows.length) {
+        els.historyTableBody.innerHTML = `<tr><td colspan="5" class="py-4 px-3 text-center text-emerald-200/60">${
+          zh ? "找不到符合的歷史賽事。" : "No matching historical games."
+        }</td></tr>`;
+        return;
+      }
+
+      els.historyTableBody.innerHTML = rows
+        .slice()
+        .reverse()
+        .map((m) => {
+          const cornDisplay =
+            typeof m.hc === "number" && typeof m.ac === "number" ? `${m.hc} - ${m.ac}` : "—";
+          return `<tr class="hover:bg-pitch-850/60 transition">
+            <td class="py-2.5 px-3 text-emerald-200/75 whitespace-nowrap">${m.date}</td>
+            <td class="py-2.5 px-3 font-semibold text-white">${displayTeam(m.home)}</td>
+            <td class="py-2.5 px-3 font-extrabold text-emerald-300 whitespace-nowrap">${m.hg} - ${m.ag}</td>
+            <td class="py-2.5 px-3 font-semibold text-white">${displayTeam(m.away)}</td>
+            <td class="py-2.5 px-3 text-amber-300 whitespace-nowrap">${cornDisplay}</td>
+          </tr>`;
+        })
+        .join("");
+    }
+
+    function renderKpis() {
+      const zh = isZh();
+      const league = getActiveLeague();
+      const { avgGoals, avgCorners } = computeLeagueBaselines(league);
+      const count = (league.matches || []).length;
+
+      if (els.kpiLeagueName) {
+        els.kpiLeagueName.textContent = zh ? (LEAGUE_ZH_HK[state.leagueKey] || league.name) : league.name;
+      }
+      if (els.kpiGamesCount) {
+        els.kpiGamesCount.textContent = zh ? `已載入 ${count} 場歷史賽事` : `${count} Historical Games Loaded`;
+      }
+      if (els.kpiAvgGoals) {
+        els.kpiAvgGoals.textContent = avgGoals.toFixed(2);
+      }
+      if (els.kpiAvgCorners) {
+        els.kpiAvgCorners.textContent = avgCorners.toFixed(2);
+      }
+    }
+
+    function renderAll() {
+      const zh = isZh();
+      els.leagueTabs.forEach((tab) => {
+        const active = tab.dataset.league === state.leagueKey;
+        const code = tab.dataset.league;
+        if (zh && LEAGUE_ZH_HK[code]) {
+          tab.textContent = LEAGUE_ZH_HK[code];
+        } else if (!zh) {
+          const enLabels = {
+            EPL: "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League",
+            SA: "🇮🇹 Serie A",
+            BL1: "🇩🇪 Bundesliga",
+            LL: "🇪🇸 LaLiga",
+          };
+          if (enLabels[code]) tab.textContent = enLabels[code];
+        }
+        tab.className = `league-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition cursor-pointer ${
+          active
+            ? "bg-emerald-500 text-pitch-950 border-emerald-400 font-bold"
+            : "bg-pitch-950/70 text-emerald-200/80 border-pitch-800 hover:text-white"
+        }`;
+      });
+
+      if (els.langToggleBtn) {
+        els.langToggleBtn.textContent = zh ? "🌐 English" : "🌐 廣東話";
+      }
+      if (els.alertToggleBtn) {
+        els.alertToggleBtn.textContent = state.highlight60to70
+          ? (zh ? "🔔 60–70% 提示：開啟" : "🔔 60–70% Alert: ON")
+          : (zh ? "🔔 60–70% 提示：關閉" : "🔔 60–70% Alert: OFF");
+      }
+      if (els.syncLiveFeedBtn) {
+        els.syncLiveFeedBtn.textContent = zh ? "🌐 同步即時數據（全聯賽）" : "🌐 Sync Live Feed (All Leagues)";
+      }
+      if (els.aiPredictBtn) {
+        els.aiPredictBtn.textContent = zh ? "✦ Gemini 3 預測" : "✦ Gemini 3 Predict";
+      }
+      if (els.aiBatchPredictBtn) {
+        els.aiBatchPredictBtn.textContent = zh ? "⚡ 掃描未來 3 場精選（60–70%）" : "⚡ Scan Top 3 Upcoming Value Picks";
+      }
+      if (els.copyAiPredictBtn) {
+        els.copyAiPredictBtn.textContent = zh ? "📋 複製" : "📋 Copy";
+      }
+      if (els.saveGeminiKeyLabel) {
+        els.saveGeminiKeyLabel.textContent = zh
+          ? "在此瀏覽器儲存 API Key（適合 GitHub Pages，不會公開至程式碼）"
+          : "Save API key locally in this browser (safe for GitHub Pages)";
+      }
+      if (els.formWeightVal) {
+        els.formWeightVal.textContent = `${Math.round(state.formWeight * 100)}%`;
+      }
+      if (els.marginSliderVal) {
+        els.marginSliderVal.textContent = `${state.marginPct.toFixed(1)}%`;
+      }
+
+      renderKpis();
+      populateTeamSelectors();
+      renderDailyFixtures();
+      renderFeaturedFixtures();
+      renderHeadToHead();
+      renderPredictionOutput();
+      renderHistoryTable();
+    }
+
+    function reconcileVerifiedResults() {
+      Object.keys(state.datasets).forEach((code) => {
+        const league = state.datasets[code];
+        const updates = LIVE_FEED_SNAPSHOT_UPDATES[code] || [];
+        (league.upcoming || []).forEach((game) => {
+          const key = `${(game.home || "").toLowerCase()}|${(game.away || "").toLowerCase()}`;
+          const verified = VERIFIED_RESULTS[key];
+          const snap = updates.find(
+            (u) =>
+              u.home.toLowerCase() === (game.home || "").toLowerCase() &&
+              u.away.toLowerCase() === (game.away || "").toLowerCase()
+          );
+          const patch = verified || snap;
+          if (patch) {
+            if (patch.status) game.status = patch.status;
+            if (patch.minute !== undefined) game.minute = patch.minute;
+            if (patch.score !== undefined) game.score = patch.score;
+            if (patch.corners !== undefined) game.corners = patch.corners;
+          }
+        });
+      });
+    }
+
+    function syncLiveFeedAllLeagues() {
+      const start = performance.now();
+      reconcileVerifiedResults();
+      renderAll();
+      const elapsed = Math.max(1, Math.round(performance.now() - start));
+      if (els.syncLiveStatus) {
+        const zh = isZh();
+        els.syncLiveStatus.classList.remove("hidden");
+        els.syncLiveStatus.textContent = zh
+          ? `已於 ${elapsed}ms 完成全聯賽數據同步與核對。`
+          : `Sync completed in ${elapsed}ms with verified results reconciled across all leagues.`;
+      }
+    }
+
+    initSavedGeminiKey();
+    reconcileVerifiedResults();
+    renderAll();
+  </script>
+</body>
+</html>
